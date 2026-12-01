@@ -65,6 +65,7 @@ export default function App() {
   const [weatherOpen, setWeatherOpen] = useState(false);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [qualityPreset, setQualityPreset] = useState<QualityPreset>(initialPreferences.qualityPreset);
+  const [sceneQuality, setSceneQuality] = useState(initialPreferences.qualityPreset);
   const [touchSettings, setTouchSettings] = useState<TouchSettings>(initialPreferences.touch);
   const [restartSerial, setRestartSerial] = useState(0);
   const [storageAvailable, setStorageAvailable] = useState(true);
@@ -83,8 +84,8 @@ export default function App() {
   const graphicsReady = graphics === 'ready' && !error;
   const selectedDrone = getDroneSpec(droneId);
   const selectedMap = getMapSpec(mapId);
-  const settings = useRef({ mode, flightMode, droneId, windSettings, night, sound, cameraMode, mapId, obscured: modalOpen });
-  settings.current = { mode, flightMode, droneId, windSettings, night, sound, cameraMode, mapId, obscured: modalOpen };
+  const settings = useRef({ mode, flightMode, droneId, windSettings, night, sound, cameraMode, mapId, qualityPreset, obscured: modalOpen });
+  settings.current = { mode, flightMode, droneId, windSettings, night, sound, cameraMode, mapId, qualityPreset, obscured: modalOpen };
   const personalBest = useMemo(() => {
     const cached = best[bestTimeKey(droneId, flightMode, windSettings, mapId)];
     if (cached !== undefined) return cached;
@@ -119,6 +120,7 @@ export default function App() {
           status: value => {
             if (cancelled) return;
             setStatus(value);
+            if (value === 'ready') setSceneQuality(settings.current.qualityPreset);
             if (value === 'flying' && window.matchMedia(COMPACT_FLIGHT_SETTINGS_MEDIA).matches) {
               if (flightSettingsPanel.current?.contains(document.activeElement)) {
                 flightSettingsTrigger.current?.focus({ preventScroll: true });
@@ -147,7 +149,7 @@ export default function App() {
               return { ...current, [key]: seconds };
             });
           },
-        }, loadFlightCore(), settings.current.mapId, loading.signal, loadingStarted, qualityPreset);
+        }, loadFlightCore(), settings.current.mapId, loading.signal, loadingStarted, sceneQuality);
         if (cancelled) { game.dispose(); return; }
         engine.current = game;
         const translate = translateRef.current;
@@ -177,7 +179,7 @@ export default function App() {
       cancelled = true; loading.abort(); clearTimeout(noticeTimeout.current); game?.dispose();
       if (engine.current === game) engine.current = null;
     };
-  }, [qualityPreset, restartSerial]);
+  }, [sceneQuality, restartSerial]);
   useEffect(() => {
     const game = engine.current;
     if (!loaded || !sound || !game) return;
@@ -228,9 +230,15 @@ export default function App() {
     engine.current?.pause(); setPreferencesOpen(true);
   };
   const applyPreferences = (next: AdjustablePreferences) => {
-    const rebuild = next.qualityPreset !== qualityPreset;
-    if (rebuild) setLoaded(false);
-    else if (next.sound !== sound) {
+    const changedQuality = next.qualityPreset !== qualityPreset;
+    const rebuild = changedQuality && status === 'ready';
+    if (rebuild) {
+      setLoaded(false);
+      setSceneQuality(next.qualityPreset);
+    } else if (changedQuality) {
+      engine.current?.applyFlightResolution(next.qualityPreset);
+    }
+    if (!rebuild && next.sound !== sound) {
       const game = engine.current;
       void game?.audio.enable(next.sound).catch(() => {
         if (engine.current === game) { setSound(false); notify('浏览器暂未允许声音播放'); }
@@ -245,7 +253,7 @@ export default function App() {
     setLoaded(false); setPreferencesOpen(false);
     setMapId(defaults.mapId); setDroneId(defaults.droneId); setMode(defaults.mode); setFlightMode(defaults.flightMode);
     setCameraMode(defaults.cameraMode); setWindSettings(defaults.windSettings); setNight(defaults.night); setSound(defaults.sound);
-    setQualityPreset(defaults.qualityPreset); setTouchSettings(defaults.touch); setRestartSerial(current => current + 1);
+    setSceneQuality(defaults.qualityPreset); setQualityPreset(defaults.qualityPreset); setTouchSettings(defaults.touch); setRestartSerial(current => current + 1);
   };
   const applyWind = (settings: WindSettings) => {
     engine.current?.setWind(settings); setWindSettings(settings); setWeatherOpen(false);
@@ -348,7 +356,7 @@ export default function App() {
     {weatherOpen ? <WindSettingsDialog settings={windSettings} activeFlight={settingsLocked} onApply={applyWind} onClose={() => setWeatherOpen(false)} /> : null}
     {guide ? <ControlsGuide onClose={() => setGuide(false)} /> : null}
     {hangar ? <DroneHangar droneId={droneId} flightMode={flightMode} status={status} available={loaded && graphicsReady} onApply={applyDrone} onClose={() => setHangar(false)} /> : null}
-    {preferencesOpen ? <PreferencesDialog value={{ qualityPreset, touch: touchSettings, sound }} storageAvailable={storageAvailable}
+    {preferencesOpen ? <PreferencesDialog inFlight={status !== 'ready'} value={{ qualityPreset, touch: touchSettings, sound }} storageAvailable={storageAvailable}
       onApply={applyPreferences} onReset={resetPreferences} onClose={() => setPreferencesOpen(false)}
       onOpenGuide={() => { preferencesTrigger.current?.focus({ preventScroll: true }); setPreferencesOpen(false); setGuide(true); }} /> : null}
   </div>;

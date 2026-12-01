@@ -249,6 +249,49 @@ test('preferences survive a reload, quality really applies, build identity agree
   expect(await page.evaluate(() => localStorage.getItem('aeroflow:v5:best:valley:freestyle:assisted:calm'))).toBe('42');
 });
 
+test('changing resolution in flight preserves the current run and defers scene detail until reset', async ({ page }, info) => {
+  await page.goto('/'); await ready(page);
+  await page.getByLabel('Switch to City Centre', { exact: true }).click();
+  await page.getByRole('button', { name: 'Start flight', exact: true }).click();
+  const altitude = await number(page, 'altitude');
+  await page.keyboard.down('Space');
+  try { await expect.poll(() => number(page, 'altitude')).toBeGreaterThan(altitude + 5); }
+  finally { await page.keyboard.up('Space'); }
+  await page.getByRole('button', { name: 'Open settings', exact: true }).click();
+  const original = await canvas(page).elementHandle();
+  if (!original) throw new Error('Flight canvas is missing');
+  const originalWidth = await canvas(page).evaluate(el => (el as HTMLCanvasElement).width);
+  const timer = page.getByTestId('timer');
+  const pausedTime = await timer.innerText();
+  const pausedHeight = await number(page, 'altitude');
+  const settings = page.getByRole('dialog', { name: 'Flight preferences' });
+  await settings.getByRole('combobox', { name: 'Graphics quality', exact: true }).selectOption('low');
+  await settings.getByRole('button', { name: 'Apply settings' }).click();
+
+  await expect(page.locator('.pause-panel')).toBeVisible();
+  await expect(timer).toHaveText(pausedTime);
+  expect(await number(page, 'altitude')).toBe(pausedHeight);
+  expect(await original.evaluate(el => el.isConnected)).toBe(true);
+  await expect(canvas(page)).toHaveAttribute('data-map-id', 'downtown');
+  const ratio = await page.evaluate(() => Math.min(1, devicePixelRatio * 0.75));
+  await expect(canvas(page)).toHaveAttribute('data-pixel-ratio', String(ratio));
+  expect(JSON.parse((await canvas(page).getAttribute('data-graphics-budget'))!).maxPixelRatio).toBe(ratio);
+  const width = await canvas(page).evaluate(el => (el as HTMLCanvasElement).width);
+  expect(width).toBeLessThanOrEqual(originalWidth);
+  expect(Math.abs(width - await canvas(page).evaluate(el => el.getBoundingClientRect().width) * ratio)).toBeLessThan(2);
+  await info.attach('paused-after-resolution-change', { body: await page.screenshot(), contentType: 'image/png' });
+
+  await page.locator('.pause-panel').getByRole('button', { name: 'Resume flight' }).click();
+  await expect.poll(() => timer.innerText()).not.toBe(pausedTime);
+  await page.keyboard.press('Escape');
+  await page.locator('.pause-panel').getByRole('button', { name: 'Return to start' }).click();
+  await expect(canvas(page)).toHaveAttribute('data-quality-preset', 'low');
+  await ready(page);
+  await expect(canvas(page)).toHaveAttribute('data-map-id', 'downtown');
+  await expect(timer).toHaveText('00:00.00');
+  await original.dispose();
+});
+
 test('graphics context loss retains the flight and recovers without automatically resuming', async ({ page }) => {
   await page.goto('/'); await ready(page);
   await page.getByRole('button', { name: 'Free flight', exact: true }).click();

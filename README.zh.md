@@ -90,7 +90,7 @@ VECTOR的灵感来自 [DRL RacerX的2017年纪录报道](https://www.guinnesswor
 
 ### 画质与操作设置
 
-从页眉的设置按钮调整。所有画质仍会预先准备六张地图。修改画质会返回当前地图起点，重置位置、弹药和本轮进度，并重新准备全部地图。
+飞行中更改画质会立即调整渲染分辨率，可从原位置和计时继续。返回起点后应用阴影、全景和地形细节设置。起飞前更改画质会重新准备六张地图。
 
 | 画质 | 全景纹理宽度 | DPR上限 | 阴影贴图边长 |
 | --- | --- | --- | --- |
@@ -140,6 +140,8 @@ npm run test:e2e:install # 首次安装Chromium
 npm run test:e2e         # Playwright浏览器冒烟测试
 ```
 
+先运行 `npm run build`，再运行 `npm run bench:startup`，可测量首次和再次访问到六张地图就绪、可以起飞的时间。[测量条件和结果](./docs/loading-performance.md)
+
 山区布局原本位于[`data/alpine-terrain.json`](./data/alpine-terrain.json)。`node scripts/generate-alpine-data.mjs`生成纳入版本控制的TS／Rust常量，普通WASM构建也会自动生成。`npm run check:generated`与`npm run check`遇到过期或手工改动的生成物会失败，不会自动修复来掩盖差异。TS与Rust各自的数学算法、1481点高度对比、多峰形状及连续性测试继续保留。
 
 开发、测试和生产构建会生成WASM；`check`先检查生成物一致性，再运行相同测试。开发服务器不监听Rust源码；修改Rust后执行`npm run build:wasm`，或重启`npm run dev`。`src/game/generated/flight_core.wasm`、Cargo的`target/`、`node_modules/`和`dist/`均为忽略的构建或依赖产物，全新检出可由上述命令生成。
@@ -157,7 +159,7 @@ GitHub Pages设置：
 3. 工作流上传`dist/`作为Pages artifact，并部署到`github-pages`环境。检查或构建失败时不会发布。
 4. 确认`build`和`deploy`均成功，再打开[Pages游戏](https://kai987.github.io/FPV-drone-game/)检查加载和起飞。
 
-也可在 **Actions → Deploy game to GitHub Pages → Run workflow** 选择`main`手动重新发布。其他分支不发布；推送与PR通过独立的[ci.yml](./.github/workflows/ci.yml)进行检查。`dist/`及生成的WASM不提交Git。普通CI成功不等于部署完成。工作流参考：[GitHub自定义Pages工作流](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)。
+也可在 **Actions → Deploy game to GitHub Pages → Run workflow** 选择`main`手动重新发布。PR 和非 `main` 推送执行[共用验证任务](./.github/workflows/ci.yml)。在 `main` 上，Pages 调用一次该任务，并发布通过验证的 `dist/`。 `dist/`及生成的WASM不提交Git。普通CI成功不等于部署完成。工作流参考：[GitHub自定义Pages工作流](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)。
 
 构建将`version.json`写入`dist/`，设置窗口从同一`BUILD_INFO`显示构建ID。`sourceRevision`表示构建时Git HEAD，`sourceDirty`表示是否有未提交修改，`sourceFingerprint`是源码和实际WASM的内容指纹；未提交状态会明确标注，干净版本才提供源码提交链接。核对GitHub Pages与Sites时，比较同一生产`dist/`的`buildId`及上述三项字段。Sites用于保存版本的提交属于另一Git历史，不直接视作GitHub的同一SHA。
 

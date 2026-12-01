@@ -90,7 +90,7 @@ VECTORは[DRL RacerXの2017年記録の記事](https://www.guinnessworldrecords.
 
 ### 画質と操作設定
 
-ヘッダーの設定ボタンから変更できます。6マップの事前準備は全ての画質で維持します。画質を変えると現在のマップの出発地点へ戻り、位置・弾数・今回の進行をリセットして、全マップを再準備します。
+飛行中に画質を変えると描画解像度がすぐに切り替わり、同じ位置とタイムから再開できます。影、全景、地形の細かさは出発地点に戻ったときに適用します。出発前の変更では6マップを再準備します。
 
 | 画質 | 全景テクスチャの幅 | DPR上限 | 影マップの一辺 |
 | --- | --- | --- | --- |
@@ -140,6 +140,8 @@ npm run test:e2e:install # 初回のみChromiumを用意
 npm run test:e2e         # Playwrightのブラウザースモークテスト
 ```
 
+6マップが揃って離陸できるまでの初回・再訪の計測は `npm run build` の後に `npm run bench:startup` で再現できます。[測定条件と結果](./docs/loading-performance.md)
+
 山地配置の原本は[`data/alpine-terrain.json`](./data/alpine-terrain.json)です。`node scripts/generate-alpine-data.mjs`で追跡対象のTS／Rust定数を生成し、通常のWASMビルドも自動生成します。`npm run check:generated`と`npm run check`は古い生成物や手編集を修復せずに失敗させます。TSとRustの数学アルゴリズム、1481点の高さ比較、多峰形状と連続性の独立テストは残しています。
 
 開発、テスト、本番ビルドはWASMを生成します。`check`は最初に生成物の一致を検査してから同じテストを実行します。開発サーバーはRustのソース変更を監視しないため、変更後は`npm run build:wasm`を実行するか、`npm run dev`を再起動します。`src/game/generated/flight_core.wasm`、Cargoの`target/`、`node_modules/`、`dist/`はGitで無視するビルド・依存関係の生成物で、新規チェックアウトでも上記コマンドで再生成できます。
@@ -157,7 +159,7 @@ GitHub Pagesの設定：
 3. `dist/`をPages artifactとしてアップロードし、`github-pages`環境にデプロイします。チェックやビルドが失敗すると公開しません。
 4. `build`と`deploy`の両方の成功を確認し、[Pagesのゲーム](https://kai987.github.io/FPV-drone-game/)で読み込みと離陸を確認します。
 
-**Actions → Deploy game to GitHub Pages → Run workflow** で`main`を選び、手動で再公開することもできます。他のブランチは公開せず、プッシュとPRは独立した[ci.yml](./.github/workflows/ci.yml)で検証します。`dist/`と生成WASMはGitにコミットしません。通常のCI成功だけではデプロイ完了を意味しません。参考：[GitHubのカスタムPagesワークフロー](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)。
+**Actions → Deploy game to GitHub Pages → Run workflow** で`main`を選び、手動で再公開することもできます。PRと `main` 以外のプッシュでは[共通の検証ジョブ](./.github/workflows/ci.yml)を実行します。`main` ではPagesがこのジョブを1回呼び、検証済みの `dist/` を公開します。 `dist/`と生成WASMはGitにコミットしません。通常のCI成功だけではデプロイ完了を意味しません。参考：[GitHubのカスタムPagesワークフロー](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)。
 
 ビルド時に`version.json`を`dist/`へ出力し、同じ`BUILD_INFO`から設定画面のビルドIDを表示します。`sourceRevision`はビルド元のGit HEAD、`sourceDirty`は未コミット変更の有無、`sourceFingerprint`はソースと実際のWASMの内容指紋です。未コミット変更がある場合はその旨を表示し、変更がない場合にソースコミットへのリンクを示します。GitHub PagesとSitesを照合するときは、同じ本番`dist/`の`buildId`とこれら3値を確認します。Sitesの保管用コミットは別のGit履歴なので、GitHubのSHAと直接同一視しません。
 

@@ -114,7 +114,7 @@ export class FlightEngine {
   private previousPose = createFlightState();
   private displayPose = createFlightState();
   private readonly simulationClock = new FixedSimulationClock();
-  private readonly renderPerformance: RenderPerformanceMonitor;
+  private renderPerformance: RenderPerformanceMonitor;
   private status: Status = 'ready';
   private keys = new Set<string>();
   private lastTime = 0;
@@ -370,6 +370,22 @@ export class FlightEngine {
     state.yaw = this.mapSpec.spawnYaw;
     return state;
   }
+  /** Shadows, antialiasing and terrain detail belong to the preloaded scenes. */
+  applyFlightResolution(preset: QualityPreset) {
+    const devicePixelRatio = window.devicePixelRatio;
+    const isMobile = this.quality.targetFps === 30;
+    const { maxPixelRatio } = resolveGraphicsQuality(preset, {
+      isMobile, devicePixelRatio, viewportWidth: this.host.clientWidth,
+      maxTextureSize: this.renderer.capabilities.maxTextureSize,
+    });
+    this.renderPerformance = new RenderPerformanceMonitor({ isMobile, devicePixelRatio, maxPixelRatio });
+    const ratio = this.renderPerformance.pixelRatio;
+    this.renderer.setPixelRatio(ratio);
+    this.renderer.domElement.dataset.pixelRatio = String(ratio);
+    this.renderer.domElement.dataset.graphicsBudget = JSON.stringify({ ...this.quality, maxPixelRatio });
+    this.renderLoop.invalidate();
+  }
+
   private resize = () => {
     const { width, height } = this.host.getBoundingClientRect();
     this.renderer.setSize(Math.max(width, 1), Math.max(height, 1));

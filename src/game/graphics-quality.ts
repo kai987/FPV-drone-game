@@ -32,7 +32,7 @@ export function resolveGraphicsQuality(preset: QualityPreset, device: GraphicsDe
   const dpr = Number.isFinite(device.devicePixelRatio) && device.devicePixelRatio > 0 ? device.devicePixelRatio : 1;
   const width = Number.isFinite(device.viewportWidth) ? Math.max(0, device.viewportWidth) : 0;
   const targetFps = device.isMobile ? 30 : 60;
-  if (selected === 'low') return Object.freeze({ preset: selected, maxPixelRatio: Math.min(dpr, 1),
+  if (selected === 'low') return Object.freeze({ preset: selected, maxPixelRatio: Math.min(dpr * 0.75, 1),
     panoramaResolution: 3548, shadowMapSize: 0, alpineDetail: 'low', detailDistance: 260, antialias: false, targetFps });
   if (selected === 'medium' || selected === 'auto' && device.isMobile) {
     return Object.freeze({ preset: selected, maxPixelRatio: Math.min(dpr, selected === 'auto' ? 1.25 : 1.5),
