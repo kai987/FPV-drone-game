@@ -16,6 +16,7 @@ export interface AdjustablePreferences {
 
 interface PreferencesDialogProps {
   value: AdjustablePreferences;
+  inFlight: boolean;
   storageAvailable: boolean;
   onApply(value: AdjustablePreferences): void;
   onReset(): void;
@@ -26,7 +27,7 @@ interface PreferencesDialogProps {
 
 const PRESETS: readonly [QualityPreset, string][] = [['auto', '自动'], ['low', '低'], ['medium', '中'], ['high', '高']];
 
-export default function PreferencesDialog({ value, storageAvailable, onApply, onReset, onClose, onOpenGuide, buildInfo = <BuildInfo /> }: PreferencesDialogProps) {
+export default function PreferencesDialog({ value, inFlight, storageAvailable, onApply, onReset, onClose, onOpenGuide, buildInfo = <BuildInfo /> }: PreferencesDialogProps) {
   const { t, languageTag } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -50,7 +51,10 @@ export default function PreferencesDialog({ value, storageAvailable, onApply, on
     <section className="preferences-section" aria-labelledby={`${id}-graphics`}>
       <h3 id={`${id}-graphics`}>{t('画面与声音')}</h3>
       <label className="preferences-field" htmlFor={`${id}-quality`}><span>{t('画质')}</span><select id={`${id}-quality`} value={draft.qualityPreset}
-        onChange={event => { if (isQualityPreset(event.target.value)) setDraft(current => ({ ...current, qualityPreset: event.target.value as QualityPreset })); }}>
+        onChange={event => {
+          const preset = event.target.value;
+          if (isQualityPreset(preset)) setDraft(current => ({ ...current, qualityPreset: preset }));
+        }}>
         {PRESETS.map(([preset, label]) => <option key={preset} value={preset}>{t(label)}</option>)}
       </select></label>
       <p className="preferences-help">{t('自动会根据设备和帧率调整；低画质优先流畅，高画质保留更多细节。')}</p>
@@ -69,7 +73,7 @@ export default function PreferencesDialog({ value, storageAvailable, onApply, on
       <p className="preferences-help">{t('上下反转仅影响触屏飞行的前后与升降手势，不改变键盘、鼠标或机枪瞄准。')}</p>
     </section>
     <p className={`preferences-quality-note${qualityChanged ? ' is-changing' : ''}`} role={qualityChanged ? 'status' : undefined}>
-      <SlidersHorizontal size={16} aria-hidden="true" />{t('更改画质会重新准备全部地图，并返回当前地图起点；位置、弹药和本轮进度会重置。')}</p>
+      <SlidersHorizontal size={16} aria-hidden="true" />{t(inFlight ? '更改画质会立即调整渲染分辨率，保留本次飞行。返回起点后再应用其余画质设置。' : '更改画质会重新准备六张地图。')}</p>
     <p className="preferences-storage-note">{t(storageAvailable ? '机型、地图、模式、风况、昼夜、视角及这些偏好保存在本浏览器；位置、弹药和飞行进度不保存。' : '浏览器无法保存设置；当前页面内仍可正常调整，重新打开后这些更改可能不会保留。')}</p>
     <div className="preferences-actions"><button className="primary-button" type="button" onClick={() => onApply(draft)}><Check size={17} />{t('应用设置')}</button>
       <button className="text-button" type="button" onClick={onOpenGuide}><BookOpen size={16} />{t('查看操作指南')}</button></div>

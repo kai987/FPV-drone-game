@@ -90,7 +90,7 @@ Touch gestures are enabled only when the primary pointer is coarse; narrowing a 
 
 ### Graphics and control preferences
 
-Open settings from the header. Every quality preset retains preparation of all six maps before flight. Changing quality returns to the current map’s spawn point, resets position, ammunition, and run progress, and prepares all maps again.
+Changing quality during a flight applies the new rendering resolution immediately. Resume at the same position and time. Shadows, panoramas and terrain detail change when you return to the start. Changing a preset before takeoff prepares all six maps again.
 
 | Quality | Panorama texture width | DPR cap | Shadow-map side |
 | --- | --- | --- | --- |
@@ -140,6 +140,8 @@ npm run test:e2e:install # Install Chromium on first use
 npm run test:e2e         # Playwright browser smoke tests
 ```
 
+After `npm run build`, run `npm run bench:startup` to measure first and repeat visits until all six maps are ready for takeoff. [Benchmark conditions and results](./docs/loading-performance.md)
+
 The canonical alpine layout is [`data/alpine-terrain.json`](./data/alpine-terrain.json). `node scripts/generate-alpine-data.mjs` emits tracked TS/Rust constants; ordinary WASM builds regenerate them as well. `npm run check:generated` and `npm run check` reject stale or hand-edited outputs without repairing and hiding the drift. Independent TS and Rust mathematics, 1481-point height comparisons, multi-summit shape tests, and continuity checks remain in place.
 
 Development, tests, and production builds generate WASM. `check` first verifies generated-data consistency, then runs the same tests. The development server does not watch Rust source. After Rust changes, run `npm run build:wasm` or restart `npm run dev`. `src/game/generated/flight_core.wasm`, Cargo's `target/`, `node_modules/`, and `dist/` are ignored build/dependency outputs that the commands above recreate from a fresh checkout.
@@ -157,7 +159,7 @@ GitHub Pages setup:
 3. The workflow uploads `dist/` as the Pages artifact and deploys to the `github-pages` environment. Failed checks or builds prevent publication.
 4. Confirm both `build` and `deploy` succeed, then open the [Pages game](https://kai987.github.io/FPV-drone-game/) and verify loading and takeoff.
 
-You can also select `main` in **Actions → Deploy game to GitHub Pages → Run workflow** to redeploy manually. Other branches are not published; pushes and pull requests use the separate [ci.yml](./.github/workflows/ci.yml) checks. `dist/` and generated WASM are not committed. Ordinary CI success does not establish deployment completion. Workflow reference: [GitHub custom Pages workflows](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
+You can also select `main` in **Actions → Deploy game to GitHub Pages → Run workflow** to redeploy manually. Pull requests and pushes outside `main` run the [shared validation job](./.github/workflows/ci.yml). On `main`, Pages calls that job once and deploys the tested `dist/` artifact. `dist/` and generated WASM are not committed. Ordinary CI success does not establish deployment completion. Workflow reference: [GitHub custom Pages workflows](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
 
 The build writes `version.json` into `dist/`, and settings shows the build ID from the same `BUILD_INFO`. `sourceRevision` is the build repository’s Git HEAD; `sourceDirty` records uncommitted changes; `sourceFingerprint` fingerprints source and the actual WASM. Dirty builds are labelled, and only clean builds link to a source commit. To compare GitHub Pages and Sites, check `buildId` and those three fields from the same production `dist/`. Sites’ storage commit belongs to a separate Git history and is not automatically the GitHub source SHA.
 

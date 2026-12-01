@@ -1,7 +1,15 @@
 name: Validate game
 on:
   push:
+    branches-ignore: [main]
+    tags: ['**']
   pull_request:
+  workflow_call:
+    inputs:
+      pages_artifact:
+        description: Upload the tested dist for the Pages deployment
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -37,3 +45,8 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 7
+      - name: Upload tested site for Pages
+        if: inputs.pages_artifact && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: ./dist
