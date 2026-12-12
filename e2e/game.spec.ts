@@ -20,6 +20,11 @@ const test = base.extend<{ appErrors: string[] }>({
 
 const canvas = (page: Page) => page.locator('canvas[data-flight-core="rust-wasm"]');
 async function ready(page: Page) {
+  // On a CPU renderer, shader warmup can take the full startup budget.
+  // Allow a second interval only after two maps have finished, in any order.
+  if (process.env.CI) {
+    await expect(canvas(page)).toHaveAttribute('data-preloaded-maps', /[^,]+,[^,]+/, { timeout: 100_000 });
+  }
   await expect(canvas(page)).toHaveAttribute('data-preloaded-maps', 'valley,factory,harbor,desert,downtown,mountains', { timeout: 100_000 });
   await expect(canvas(page)).toHaveAttribute('data-graphics-state', 'ready');
   await expect(page.locator('.scene-loading')).toHaveCount(0);
@@ -157,9 +162,12 @@ test('flight settings preserve desktop access and enlarge the small-screen view 
   await expect(page.getByTestId('timer')).toHaveText('00:00.00');
 });
 
-test('all six maps render, day/night switches, hangar opens, and keyboard flight pauses and resumes', async ({ page }, info) => {
+test('all six maps render with day/night switching and urban minimap navigation', async ({ page }, info) => {
   await page.goto('/'); await ready(page);
   await expect(page).toHaveTitle('AEROFLOW — FPV drone playground');
+  const night = page.getByLabel('Switch to night', { exact: true });
+  const day = page.getByLabel('Switch to day', { exact: true });
+  const frames = async () => Number(await canvas(page).getAttribute('data-rendered-frames'));
   for (const [id, name] of [['valley', 'Pine Valley'], ['factory', 'Iron Works'], ['harbor', 'Sea Port'],
     ['desert', 'Red Dune Desert'], ['downtown', 'City Centre'], ['mountains', 'Alpine Ridges']]) {
     await page.getByLabel(`Switch to ${name}`, { exact: true }).click();
@@ -181,30 +189,36 @@ test('all six maps render, day/night switches, hangar opens, and keyboard flight
       await surface.press('Home');
       await expect(page.locator('.geographic-minimap')).toHaveAttribute('data-map-mode', 'follow');
     }
-    await page.getByLabel('Switch to night', { exact: true }).click();
-    await expect(page.getByLabel('Switch to day', { exact: true })).toBeVisible();
-    await page.getByLabel('Switch to day', { exact: true }).click();
+    // Exercise both pointer and keyboard activation of the shared toggle.
+    // Check the next frame explicitly instead of relying on click stability
+    // checks to give the software renderer time to draw the new lighting.
+    for (const [button, next] of [[night, day], [day, night]]) {
+      await expect(button).toBeVisible();
+      if (id === 'valley') await button.click();
+      else await button.press('Enter');
+      await expect(next).toBeVisible();
+      const previous = await frames();
+      await expect.poll(frames, { timeout: 60_000 }).toBeGreaterThan(previous);
+    }
   }
   await info.attach('alpine-day', { body: await canvas(page).screenshot(), contentType: 'image/png' });
-  await page.locator('.drone-hangar-toggle').click();
-  const hangar = page.getByRole('dialog');
-  await expect(hangar).toBeVisible();
-  await expect(hangar.locator('canvas')).toBeVisible();
-  await hangar.getByRole('button', { name: 'Close hangar', exact: true }).click();
-  await expect(hangar).toHaveCount(0);
-  await page.getByRole('button', { name: 'Free flight', exact: true }).click();
-  await page.getByRole('button', { name: 'Start flight', exact: true }).click();
-  const startAltitude = await number(page, 'altitude');
-  await page.keyboard.down('Space');
-  try { await expect.poll(() => number(page, 'altitude')).toBeGreaterThan(startAltitude + 3); }
-  finally { await page.keyboard.up('Space'); }
+});
+
+test('malformed or unavailable preference storage never prevents map preparation', async ({ page, context }) => {
+  await context.addInitScript(() => {
+    localStorage.setItem('aeroflow:preferences', '{broken');
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key === 'aeroflow:preferences') throw new DOMException('Storage is disabled', 'QuotaExceededError');
+      return original.call(this, key, value);
+    };
+  });
+  await page.goto('/'); await ready(page);
+  await expect(canvas(page)).toHaveAttribute('data-map-id', 'valley');
+  await page.getByRole('button', { name: 'Open settings', exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('This browser cannot save settings.');
   await page.keyboard.press('Escape');
-  await expect(page.locator('.pause-panel')).toBeVisible();
-  await page.locator('.pause-panel').getByRole('button', { name: 'Resume flight', exact: true }).click();
-  await expect(page.locator('.pause-panel')).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await page.locator('.pause-panel').getByRole('button', { name: 'Return to start', exact: true }).click();
-  await expect(page.getByTestId('timer')).toHaveText('00:00.00');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('preferences survive a reload, quality really applies, build identity agrees, and reset retains personal records', async ({ page, context, request }, info) => {
@@ -360,21 +374,33 @@ test('all graphics presets render alpine shaders after rebuilding the six-map ca
   }
 });
 
-test('malformed or unavailable preference storage never prevents map preparation', async ({ page, context }) => {
-  await context.addInitScript(() => {
-    localStorage.setItem('aeroflow:preferences', '{broken');
-    const original = Storage.prototype.setItem;
-    Storage.prototype.setItem = function (key: string, value: string) {
-      if (key === 'aeroflow:preferences') throw new DOMException('Storage is disabled', 'QuotaExceededError');
-      return original.call(this, key, value);
-    };
-  });
+test('the hangar renders a model and keyboard flight pauses and resumes in the mountains', async ({ page }) => {
   await page.goto('/'); await ready(page);
-  await expect(canvas(page)).toHaveAttribute('data-map-id', 'valley');
-  await page.getByRole('button', { name: 'Open settings', exact: true }).click();
-  await expect(page.getByRole('dialog')).toContainText('This browser cannot save settings.');
+  await page.getByLabel('Switch to Alpine Ridges', { exact: true }).click();
+  await expect(canvas(page)).toHaveAttribute('data-map-id', 'mountains');
+  await page.locator('.drone-hangar-toggle').click();
+  const hangar = page.getByRole('dialog');
+  await expect(hangar).toBeVisible();
+  // The preview creates its own WebGL context after the dialog opens. Wait
+  // for that renderer, then check that a real canvas replaced the placeholder.
+  const preview = hangar.locator('.drone-preview-canvas');
+  await expect(preview).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 });
+  await expect(preview.locator('canvas')).toBeVisible();
+  await hangar.getByRole('button', { name: 'Close hangar', exact: true }).click();
+  await expect(hangar).toHaveCount(0);
+  await page.getByRole('button', { name: 'Free flight', exact: true }).click();
+  await page.getByRole('button', { name: 'Start flight', exact: true }).click();
+  const startAltitude = await number(page, 'altitude');
+  await page.keyboard.down('Space');
+  try { await expect.poll(() => number(page, 'altitude')).toBeGreaterThan(startAltitude + 3); }
+  finally { await page.keyboard.up('Space'); }
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('.pause-panel')).toBeVisible();
+  await page.locator('.pause-panel').getByRole('button', { name: 'Resume flight', exact: true }).click();
+  await expect(page.locator('.pause-panel')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.locator('.pause-panel').getByRole('button', { name: 'Return to start', exact: true }).click();
+  await expect(page.getByTestId('timer')).toHaveText('00:00.00');
 });
 
 test('landscape touch devices keep the mobile texture budget and gestures release their axes', async ({ page, context }, info) => {

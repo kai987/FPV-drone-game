@@ -12,19 +12,30 @@ on:
         default: false
 permissions:
   contents: read
+# A newer commit supersedes earlier checks on the same branch or PR. Keep
+# Pages deployments under the separate, non-cancelling group in pages.yml.
+concurrency:
+  group: validate-game-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch' && github.ref != 'refs/heads/main') }}
+
 jobs:
   check:
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      pr_run: ${{ steps.duplicate.outputs.pr_run }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
       - name: Install Rust and WebAssembly target
         run: rustup toolchain install 1.93.0 --profile minimal --target wasm32-unknown-unknown
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: rust/flight-core/target
           key: ${{ runner.os }}-${{ runner.arch }}-flight-core-${{ hashFiles('rust-toolchain.toml', 'rust/flight-core/Cargo.toml', 'rust/flight-core/Cargo.lock', 'rust/flight-core/src/**/*.rs') }}
@@ -32,9 +43,26 @@ jobs:
             ${{ runner.os }}-${{ runner.arch }}-flight-core-
       - run: npm ci
       - run: npm run check
-      - run: npm run build
+      # check just built and tested the WASM and ran both TypeScript checks.
+      - run: npx --no-install vite build
+      - name: Check for a matching PR run before scheduling browsers
+        id: duplicate
+        if: github.event_name == 'push' && github.ref_type == 'branch' && github.ref != 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Keep the full suite on lookup failure, forks, tags, PRs and releases.
+          if run=$(timeout 15s gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+            -f event=pull_request -f head_sha="$GITHUB_SHA" |
+            jq -er '[.workflow_runs[] | select(.head_repository.full_name == env.GITHUB_REPOSITORY
+              and .head_branch == env.GITHUB_REF_NAME and .head_sha == env.GITHUB_SHA
+              and (.status == "queued" or .status == "in_progress"))][0].id // empty'); then
+            echo "pr_run=$run" >> "$GITHUB_OUTPUT"
+            echo "Browser checks are running in [PR validation $run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run)." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Share the production build
-        uses: actions/upload-artifact@v4
+        if: steps.duplicate.outputs.pr_run == ''
+        uses: actions/upload-artifact@v7
         with:
           name: flight-dist
           path: dist/
@@ -43,33 +71,37 @@ jobs:
 
   browser:
     needs: check
+    if: needs.check.outputs.pr_run == ''
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
         project: [chromium-desktop, chromium-touch]
+        shard: [1, 2, 3]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
       - run: npm ci
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: flight-dist
           path: dist
       - name: Install browser test runtime
-        run: npx playwright install --with-deps chromium
+        run: npx --no-install playwright install --with-deps --no-shell chromium
       - name: Exercise flight in Chromium
         timeout-minutes: 30
-        run: npm run test:e2e -- --project=${{ matrix.project }}
+        # Split individual tests in game.spec.ts. Each runner keeps a single
+        # worker so concurrent WebGL contexts do not compete for its CPU.
+        run: npm run test:e2e -- --project=${{ matrix.project }} --fully-parallel --shard=${{ matrix.shard }}/3
       - name: Keep browser test evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: browser-test-report-${{ matrix.project }}
+          name: browser-test-report-${{ matrix.project }}-${{ matrix.shard }}
           path: |
             playwright-report/
             test-results/
@@ -81,11 +113,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: flight-dist
           path: dist
       - name: Upload tested site for Pages
-        uses: actions/upload-pages-artifact@v4
+        uses: actions/upload-pages-artifact@v5
         with:
           path: ./dist
