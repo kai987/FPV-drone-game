@@ -94,11 +94,8 @@ export function createExplorationWorld(_runtime: RustRuntime, kernel: WorldKerne
 
   const loadAlpineTexture = (name: 'grass-texture.webp' | 'alpine-rock-v2.webp' | 'alpine-snow.webp') => {
     if (!_options.assets) return undefined;
-    const texture = new THREE.Texture();
-    texture.colorSpace = THREE.SRGBColorSpace; texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-    texture.anisotropy = Math.max(1, Math.min(4, _options.maxAnisotropy ?? 1)); textures.add(texture);
-    const pending = _options.assets.image(name).then(image => { if (!disposed) { texture.image = image; texture.needsUpdate = true; } });
-    void pending.catch(() => {}); pendingTextures.push(pending);
+    const { texture, ready } = _options.assets.texture(name);
+    pendingTextures.push(ready);
     return texture;
   };
   const alpineGrass = id === 'mountains' ? loadAlpineTexture('grass-texture.webp') : undefined;
@@ -193,11 +190,11 @@ export function createExplorationWorld(_runtime: RustRuntime, kernel: WorldKerne
   let pineMaterial: THREE.MeshBasicMaterial | undefined;
   let pineGeometry: THREE.PlaneGeometry | undefined;
   if (id === 'mountains' && _options.assets) {
-    const texture = new THREE.Texture(); texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 4; textures.add(texture);
+    const pine = _options.assets.texture('pine-tree.webp');
+    pendingTextures.push(pine.ready);
+    const texture = pine.texture;
     pineMaterial = ownMaterial(new THREE.MeshBasicMaterial({ map: texture, alphaTest: 0.45, side: THREE.DoubleSide, toneMapped: false }));
     pineGeometry = ownGeometry(new THREE.PlaneGeometry(1, 1));
-    const pending = _options.assets.image('pine-tree.webp').then(image => { if (!disposed) { texture.image = image; texture.needsUpdate = true; } });
-    void pending.catch(() => {}); pendingTextures.push(pending);
   }
   let downtownBuildings: ReturnType<typeof createDowntownBuildings> | undefined;
   const streetLights: THREE.Vector3[] = [];

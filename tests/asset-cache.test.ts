@@ -8,6 +8,15 @@ const deferred = <T>() => {
   return { promise, resolve };
 };
 
+test('changing texture sizes evicts only unused variants without cancelling earlier consumers', async () => {
+  const cache = createAssetCache(async (url: string) => ({ url }));
+  const full = cache.load('full'), shared = cache.load('shared');
+  cache.retain(new Set(['shared', 'compact']));
+  assert.equal(cache.load('shared'), shared);
+  assert.notEqual(cache.load('full'), full);
+  assert.deepEqual(await full, { url: 'full' });
+});
+
 test('preloading and scene consumption share one request and the exact decoded resource', async () => {
   const download = deferred<object>();
   let loads = 0;

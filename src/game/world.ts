@@ -81,21 +81,14 @@ export function createWorld(runtime: RustRuntime, kernel: WorldKernel, panoramaO
   const materialResources = new Set<THREE.Material>();
   const textureResources = new Set<THREE.Texture>();
   let disposed = false;
-  const assets = panoramaOptions.assets ?? preloadWorldAssets(panoramaOptions.resolution ?? 3548);
+  const assets = panoramaOptions.assets ?? preloadWorldAssets(panoramaOptions.resolution ?? 3548, false, panoramaOptions.maxAnisotropy);
   const textureLoads: Promise<void>[] = [];
   const loadTexture = (asset: WorldAsset, onLoad?: () => void) => {
-    const texture = new THREE.Texture();
-    const ready = assets.image(asset).then(image => {
-      if (disposed) return;
-      texture.image = image;
-      texture.needsUpdate = true;
-      onLoad?.();
-    });
-    // A synchronous scene-construction error must not leave a later network rejection unhandled.
+    const entry = assets.texture(asset);
+    const ready = onLoad ? entry.ready.then(() => { if (!disposed) onLoad(); }) : entry.ready;
     void ready.catch(() => {});
     textureLoads.push(ready);
-    textureResources.add(texture);
-    return texture;
+    return entry.texture;
   };
   const ownGeometry = <T extends THREE.BufferGeometry>(geometry: T): T => {
     geometryResources.add(geometry);
@@ -137,14 +130,6 @@ export function createWorld(runtime: RustRuntime, kernel: WorldKernel, panoramaO
   const panorama = loadTexture(panoramaAsset, () => {
     panoramaMesh.visible = true;
   });
-  panorama.colorSpace = THREE.SRGBColorSpace;
-  panorama.wrapS = THREE.RepeatWrapping;
-  panorama.wrapT = THREE.ClampToEdgeWrapping;
-  panorama.magFilter = THREE.LinearFilter;
-  panorama.minFilter = THREE.LinearMipmapLinearFilter;
-  panorama.generateMipmaps = true;
-  panorama.anisotropy = Math.max(1, Math.min(8, panoramaOptions.maxAnisotropy ?? 1));
-  textureResources.add(panorama);
   const panoramaHaze = new THREE.Vector2(0.47, 0.51);
   const panoramaHorizonColor = { value: new THREE.Color('#b0c9d5') };
   const panoramaMaterial = ownMaterial(new THREE.MeshBasicMaterial({ map: panorama, side: THREE.BackSide, fog: false, toneMapped: false }));
@@ -175,16 +160,8 @@ export function createWorld(runtime: RustRuntime, kernel: WorldKernel, panoramaO
   scene.add(nightSky.group);
 
   const grassTexture = loadTexture('grass-texture.webp');
-  grassTexture.colorSpace = THREE.SRGBColorSpace;
-  grassTexture.wrapS = grassTexture.wrapT = THREE.RepeatWrapping;
   grassTexture.repeat.set(TERRAIN_SIZE / 13, TERRAIN_SIZE / 13);
-  grassTexture.anisotropy = 8;
-  textureResources.add(grassTexture);
   const rockTexture = loadTexture('weathered-rock.webp');
-  rockTexture.colorSpace = THREE.SRGBColorSpace;
-  rockTexture.wrapS = rockTexture.wrapT = THREE.RepeatWrapping;
-  rockTexture.anisotropy = 8;
-  textureResources.add(rockTexture);
   const subdivisions = 300;
   const terrainGeometry = ownGeometry(new THREE.PlaneGeometry(TERRAIN_SIZE, TERRAIN_SIZE, subdivisions, subdivisions));
   terrainGeometry.rotateX(-Math.PI / 2);
@@ -283,9 +260,6 @@ export function createWorld(runtime: RustRuntime, kernel: WorldKernel, panoramaO
   for (const tree of treeData) obstacles.push({ x: tree.x, z: tree.z, radius: 0.35 + tree.height * 0.016, height: tree.height });
   const transform = new THREE.Object3D();
   const pineTexture = loadTexture('pine-tree.webp');
-  pineTexture.colorSpace = THREE.SRGBColorSpace;
-  pineTexture.anisotropy = 4;
-  textureResources.add(pineTexture);
   const pineGeometry = ownGeometry(new THREE.PlaneGeometry(1, 1));
   const pineMaterial = ownMaterial(new THREE.MeshBasicMaterial({
     map: pineTexture, alphaTest: 0.45, side: THREE.DoubleSide, toneMapped: false,

@@ -135,6 +135,7 @@ test('Rust produces the complete deterministic ripple texture and releases gener
     assert.throws(() => s.scene.ripplePixels(0), /Ripple size/);
     s.runtime.memory.grow(1);
     assert.deepEqual(s.scene.ripplePixels(16), referenceRipple(16));
+    assert.deepEqual(s.scene.ripplePixels(37), referenceRipple(37));
     s.scene.dispose(); s.scene.dispose(); assert.throws(() => s.scene.ripplePixels(), /disposed/);
   } finally { s.dispose(); }
 });

@@ -42,6 +42,7 @@ import { resolveGraphicsQuality } from './graphics-quality';
 import type { GraphicsQuality, QualityPreset } from './graphics-quality';
 
 export interface EngineEvents {
+  restart: () => void;
   telemetry: (value: Telemetry) => void;
   status: (value: Status) => void;
   notice: (value: NoticeMessage) => void;
@@ -75,7 +76,6 @@ export class FlightEngine {
   private fatalMessage = '';
   private obscured = false;
   private readonly renderLoop = new RenderLoop(time => this.tick(time));
-  private readonly warmupTarget = new THREE.WebGLRenderTarget(256, 144);
   private readonly panoramaResolution: 3548 | 7096;
   private night = false;
   private get world() { return this.activeMap.world; }
@@ -160,7 +160,8 @@ export class FlightEngine {
       const resolution = quality.panoramaResolution;
       stopRenderer();
       const stopTextures = metrics.measure('textures');
-      assets = preloadWorldAssets(resolution);
+      const compact = quality.preset === 'low' || (quality.preset === 'auto' && device.isMobile);
+      assets = preloadWorldAssets(resolution, compact, renderer.capabilities.getMaxAnisotropy());
       void assets.ready.then(stopTextures, () => {});
       let core: WebAssembly.Module;
       try { core = await abortableResource(flightCore, signal); }
@@ -200,7 +201,6 @@ export class FlightEngine {
       this.previousWeapons = this.weapons;
     } catch (error) {
       maps?.dispose(); this.drone.dispose(); this.headlight.dispose(); this.audio.dispose();
-      this.warmupTarget.dispose();
       throw error;
     }
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -217,6 +217,7 @@ export class FlightEngine {
     this.renderer.domElement.dataset.mapId = mapId;
     this.renderer.domElement.dataset.preloadedMaps = '';
     this.renderer.domElement.tabIndex = 0;
+    this.renderer.domElement.style.visibility = 'hidden';
     host.appendChild(this.renderer.domElement);
     this.camera.rotation.order = 'YXZ';
     this.drone.model.rotation.order = 'YXZ';
@@ -306,21 +307,25 @@ export class FlightEngine {
     for (const night of [false, true]) {
       map.world.setNight(night); map.visuals.setNight(night);
       this.headlight.intensity = night ? 950 : 0;
-      const stopCompile = this.loadingMetrics.measure(`${map.spec.id}.${night ? 'night' : 'day'}.compile`);
-      // compileAsync owns an uncancellable program poll which can outlive a lost
-      // context. Compile the same materials, yield, then guard the upload instead.
-      this.renderer.compile(map.world.scene, this.camera);
-      this.assertContext();
-      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-      this.assertContext();
-      stopCompile();
-      const previousTarget = this.renderer.getRenderTarget();
+      // Day and night use the same materials and fixed light counts. Three
+      // compiles hidden objects too. The two draws still warm both visible sets.
+      if (!night) {
+        const stopCompile = this.loadingMetrics.measure(map.spec.id + '.compile');
+        this.renderer.compile(map.world.scene, this.camera);
+        this.assertContext();
+        stopCompile();
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        this.assertContext();
+      }
+      const viewport = this.renderer.getViewport(new THREE.Vector4());
       const stopUpload = this.loadingMetrics.measure(`${map.spec.id}.${night ? 'night' : 'day'}.upload`);
       try {
-        // The render also uploads visible geometry, decoded textures and shadow maps.
-        this.renderer.setRenderTarget(this.warmupTarget);
+        // A render target changes Three's tone mapping and color space, causing
+        // a second set of shaders. Warm the actual output on a small viewport
+        // while the canvas is hidden. Never yield with the viewport changed.
+        this.renderer.setViewport(0, 0, 128, 72);
         this.renderer.render(map.world.scene, this.camera);
-      } finally { this.renderer.setRenderTarget(previousTarget); }
+      } finally { this.renderer.setViewport(viewport); }
       this.assertContext();
       stopUpload();
     }
@@ -336,6 +341,8 @@ export class FlightEngine {
         onProgress(progress);
       });
       this.assertContext();
+      this.renderer.clear();
+      this.renderer.domElement.style.visibility = '';
       this.prepared = true; this.snapCamera = true;
       this.setNight(this.night);
       this.attachAircraft(this.activeMap);
@@ -454,7 +461,7 @@ export class FlightEngine {
     if (event.code === 'Escape' || event.code === 'KeyP') {
       event.preventDefault(); if (!event.repeat) { if (event.code === 'Escape') this.pause(); else this.togglePause(); } return;
     }
-    if (event.code === 'KeyR' && !event.repeat && this.status !== 'ready') { event.preventDefault(); this.start(); return; }
+    if (event.code === 'KeyR' && !event.repeat && this.status !== 'ready') { event.preventDefault(); this.events.restart(); return; }
     if (this.status !== 'flying') return;
     if (event.code === 'KeyF' && this.hasGun) { event.preventDefault(); if (!event.repeat) this.firingSources.add('keyboard'); return; }
     if (event.code === 'KeyB') { event.preventDefault(); if (!event.repeat) this.dropBomb(); return; }
@@ -815,7 +822,6 @@ export class FlightEngine {
     this.audio.dispose(); this.renderer.domElement.remove();
     this.assets.dispose();
     this.headlight.dispose(); this.drone.dispose(); this.maps.dispose();
-    this.warmupTarget.dispose();
     this.renderer.dispose();
     if (!this.renderer.getContext().isContextLost()) this.renderer.forceContextLoss();
   }

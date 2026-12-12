@@ -21,6 +21,6 @@ export default defineConfig(() => {
     }],
     define: { __AEROFLOW_BUILD_INFO__: JSON.stringify(info) },
     base: './',
-    build: { chunkSizeWarningLimit: 650, rollupOptions: { output: { manualChunks: { three: ['three'], react: ['react', 'react-dom'] } } } },
+    build: { chunkSizeWarningLimit: 650, rollupOptions: { output: { manualChunks: { three: ['three'], react: ['react', 'react-dom', 'react-dom/client'] } } } },
   };
 });

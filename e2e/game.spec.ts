@@ -164,6 +164,23 @@ test('all six maps render, day/night switches, hangar opens, and keyboard flight
     ['desert', 'Red Dune Desert'], ['downtown', 'City Centre'], ['mountains', 'Alpine Ridges']]) {
     await page.getByLabel(`Switch to ${name}`, { exact: true }).click();
     await expect(canvas(page)).toHaveAttribute('data-map-id', id);
+    if (id === 'factory' || id === 'harbor' || id === 'downtown') {
+      const surface = page.locator('.minimap-pan-surface');
+      const layer = surface.locator('.minimap-base-layer');
+      const roads = layer.locator('path').first();
+      await expect(roads).toHaveAttribute('d', /^M/);
+      expect(await surface.locator('rect').count()).toBeLessThan(20);
+      const path = await roads.getAttribute('d');
+      const original = await layer.getAttribute('transform');
+      await surface.press('=');
+      await expect(layer).not.toHaveAttribute('transform', original!);
+      const zoomed = await layer.getAttribute('transform');
+      await surface.press('ArrowRight');
+      await expect(layer).not.toHaveAttribute('transform', zoomed!);
+      expect(await roads.getAttribute('d')).toBe(path);
+      await surface.press('Home');
+      await expect(page.locator('.geographic-minimap')).toHaveAttribute('data-map-mode', 'follow');
+    }
     await page.getByLabel('Switch to night', { exact: true }).click();
     await expect(page.getByLabel('Switch to day', { exact: true })).toBeVisible();
     await page.getByLabel('Switch to day', { exact: true }).click();
@@ -283,6 +300,16 @@ test('changing resolution in flight preserves the current run and defers scene d
 
   await page.locator('.pause-panel').getByRole('button', { name: 'Resume flight' }).click();
   await expect.poll(() => timer.innerText()).not.toBe(pausedTime);
+  if (info.project.name === 'chromium-desktop') {
+    await page.keyboard.press('r');
+    await expect(canvas(page)).toHaveAttribute('data-quality-preset', 'low');
+    await ready(page);
+    await expect(canvas(page)).toHaveAttribute('data-render-mode', 'active');
+    await expect(canvas(page)).toHaveAttribute('data-map-id', 'downtown');
+    expect(JSON.parse((await canvas(page).getAttribute('data-graphics-budget'))!).shadowMapSize).toBe(0);
+    expect(await original.evaluate(el => el.isConnected)).toBe(false);
+    await expect(timer).not.toHaveText('00:00.00');
+  }
   await page.keyboard.press('Escape');
   await page.locator('.pause-panel').getByRole('button', { name: 'Return to start' }).click();
   await expect(canvas(page)).toHaveAttribute('data-quality-preset', 'low');
@@ -356,6 +383,10 @@ test('landscape touch devices keep the mobile texture budget and gestures releas
   await page.goto('/'); await ready(page);
   const budget = JSON.parse((await canvas(page).getAttribute('data-graphics-budget'))!);
   expect(budget.panoramaResolution).toBe(3548);
+  const images = await page.evaluate(() => performance.getEntriesByType('resource')
+    .map(entry => new URL(entry.name).pathname).filter(path => path.endsWith('.webp')));
+  expect(images.filter(path => path.includes('/assets/mobile/'))).toHaveLength(5);
+  expect(images.filter(path => path.endsWith('/pine-tree.webp'))).toHaveLength(1);
   expect(budget.maxPixelRatio).toBeLessThanOrEqual(1.25);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Free flight', exact: true }).click();

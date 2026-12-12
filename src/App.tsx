@@ -68,6 +68,7 @@ export default function App() {
   const [sceneQuality, setSceneQuality] = useState(initialPreferences.qualityPreset);
   const [touchSettings, setTouchSettings] = useState<TouchSettings>(initialPreferences.touch);
   const [restartSerial, setRestartSerial] = useState(0);
+  const startAfterRebuild = useRef(false);
   const [storageAvailable, setStorageAvailable] = useState(true);
   const [windSettings, setWindSettings] = useState<WindSettings>(initialPreferences.windSettings);
   const [droneId, setDroneId] = useState<DroneId>(initialPreferences.droneId);
@@ -86,6 +87,21 @@ export default function App() {
   const selectedMap = getMapSpec(mapId);
   const settings = useRef({ mode, flightMode, droneId, windSettings, night, sound, cameraMode, mapId, qualityPreset, obscured: modalOpen });
   settings.current = { mode, flightMode, droneId, windSettings, night, sound, cameraMode, mapId, qualityPreset, obscured: modalOpen };
+  // Keyboard restart and both finish-screen actions start a new run. Resume
+  // continues the old run and must never trigger this scene rebuild.
+  const startFlight = () => {
+    const game = engine.current;
+    if (!game) return;
+    const preset = settings.current.qualityPreset;
+    if (game.qualityPreset === preset) {
+      game.start();
+      return;
+    }
+    game.pause();
+    startAfterRebuild.current = true;
+    setLoaded(false);
+    setSceneQuality(preset);
+  };
   const personalBest = useMemo(() => {
     const cached = best[bestTimeKey(droneId, flightMode, windSettings, mapId)];
     if (cached !== undefined) return cached;
@@ -105,6 +121,8 @@ export default function App() {
     let cancelled = false;
     const loading = new AbortController();
     const loadingStarted = performance.now();
+    const restart = startAfterRebuild.current;
+    startAfterRebuild.current = false;
     let game: FlightEngine | null = null;
     setLoaded(false); setError(''); setGraphics('ready'); setNotice(''); setFinishedRecordKey(null);
     setMapProgress({ ready: [], current: null, total: MAPS.length });
@@ -116,6 +134,7 @@ export default function App() {
       if (cancelled || !host.current) return;
       try {
         game = await FlightEngine.create(host.current, {
+          restart: startFlight,
           telemetry: value => { if (!cancelled) setTelemetry(value); },
           status: value => {
             if (cancelled) return;
@@ -163,6 +182,7 @@ export default function App() {
         if (cancelled) return;
         setNotice(''); clearTimeout(noticeTimeout.current);
         setLoaded(true);
+        if (restart && !settings.current.obscured && !document.hidden && document.hasFocus()) game.start();
       } catch (failure) {
         game?.dispose();
         if (engine.current === game) engine.current = null;
@@ -219,7 +239,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', switchDayNight);
   }, []);
   useEffect(() => { const listener = () => setFullscreen(Boolean(document.fullscreenElement)); document.addEventListener('fullscreenchange', listener); return () => document.removeEventListener('fullscreenchange', listener); }, []);
-  const action = () => { if (status === 'paused' || status === 'flying') engine.current?.togglePause(); else engine.current?.start(); };
+  const action = () => { if (status === 'paused' || status === 'flying') engine.current?.togglePause(); else startFlight(); };
   const openHangar = () => {
     hangarTrigger.current?.focus({ preventScroll: true });
     engine.current?.pause(); setHangar(true);
@@ -337,7 +357,7 @@ export default function App() {
           {error ? <div className="state-overlay" role="alert"><div className="state-panel"><h2>{t('画面暂不可用')}</h2><p>{translateNotice(locale, error)}</p><button className="primary-button" onClick={() => location.reload()}>{t('重新加载')}</button></div></div> : null}
           {!error && (graphics === 'lost' || graphics === 'restoring') ? <div className="state-overlay" role="status" aria-live="polite"><div className="state-panel"><h2>{t(graphics === 'lost' ? '画面连接中断' : '正在恢复画面')}</h2><p>{t('飞行进度已保留，恢复后可手动继续。')}</p><button className="primary-button" onClick={() => location.reload()}>{t('重新加载并返回起点')}</button></div></div> : null}
           {status === 'paused' && graphicsReady ? <div className="state-overlay"><div className="state-panel pause-panel"><Pause className="state-icon" size={30} /><h2>{t('让风等你一下。')}</h2><p>{t('飞行已暂停，按 P 或点击下方继续。')}</p><button className="primary-button" onClick={action}><Play size={17} />{t('继续飞行')}</button><button className="text-button" onClick={() => engine.current?.reset()}>{t('返回起点')}</button></div></div> : null}
-          {status === 'finished' && graphicsReady ? <div className="state-overlay"><div className="state-panel finish-panel"><Trophy className="state-icon" size={32} /><h2>{t('漂亮的一次飞行。')}</h2><p>{t('{count} 个检查点全部完成', { count: selectedMap.checkpoints.length })}</p><strong className="finish-time">{formatTime(telemetry.elapsed)}</strong><div className="finish-best">{!telemetry.recordEligible ? t('本轮调整过风况，不计入个人最佳') : finishedRecordKey === bestTimeKey(droneId, flightMode, windSettings, mapId) ? t('本图同风况最佳 · {time}', { time: formatTime(personalBest ?? telemetry.elapsed) }) : t('本轮已完成 · 新风况用于下次起飞')}</div><button className="primary-button" onClick={() => engine.current?.start()}>{t('再飞一次')}<ArrowRight size={19} /></button><button className="text-button" onClick={() => { setMode('free'); if (engine.current) { engine.current.mode = 'free'; engine.current.start(); } }}>{t('在{name}自由探索', { name: t(selectedMap.name) })}</button></div></div> : null}
+          {status === 'finished' && graphicsReady ? <div className="state-overlay"><div className="state-panel finish-panel"><Trophy className="state-icon" size={32} /><h2>{t('漂亮的一次飞行。')}</h2><p>{t('{count} 个检查点全部完成', { count: selectedMap.checkpoints.length })}</p><strong className="finish-time">{formatTime(telemetry.elapsed)}</strong><div className="finish-best">{!telemetry.recordEligible ? t('本轮调整过风况，不计入个人最佳') : finishedRecordKey === bestTimeKey(droneId, flightMode, windSettings, mapId) ? t('本图同风况最佳 · {time}', { time: formatTime(personalBest ?? telemetry.elapsed) }) : t('本轮已完成 · 新风况用于下次起飞')}</div><button className="primary-button" onClick={startFlight}>{t('再飞一次')}<ArrowRight size={19} /></button><button className="text-button" onClick={() => { setMode('free'); if (engine.current) { engine.current.mode = 'free'; startFlight(); } }}>{t('在{name}自由探索', { name: t(selectedMap.name) })}</button></div></div> : null}
           <div className={`flight-notice ${notice ? 'visible' : ''}`} role="status">{translateNotice(locale, notice)}</div>
           <WindPanel wind={telemetry.wind} airSpeed={telemetry.airSpeed} onOpen={openWeather} />
           {/* Release held gesture origins when the panel changes the viewport size. */}

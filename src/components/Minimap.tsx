@@ -11,7 +11,7 @@ import { BRIDGES, CABINS, FISH_SCHOOLS } from '../game/rural-layout';
 import { useI18n } from '../i18n/context';
 import { beginMapDrag, centerMapBounds, clamp, createProjection, formatMapSpan, getMapBounds, getMapCenter, isOutsideBounds, panMapBounds, ZOOM_LEVELS } from './minimap-view.ts';
 import type { MapBounds, MapPoint, MapPosition, MapView, MapViewportSize } from './minimap-view.ts';
-import { DOWNTOWN_CROSSWALKS, EXPLORATION_TERRAIN_PATHS, explorationFootprints } from './exploration-minimap.ts';
+import { downtownCrosswalks, getTerrainPaths, explorationFootprints } from './exploration-minimap.ts';
 import './Minimap.css';
 
 interface MinimapProps {
@@ -57,18 +57,41 @@ function urbanFootprints(mapId: MapId) {
   const containers = new Set<UrbanBox>(layout.containers);
   const warehouses = new Set<UrbanBox>(layout.warehouses);
   const piers = new Set<UrbanBox>(HARBOR_PIERS);
-  const footprints = new Map<string, UrbanBox & { key: string; color: string }>();
+  const footprints = new Map<string, UrbanBox & { color: string }>();
   for (const box of layout.boxes) {
     const key = `${box.x}:${box.z}:${box.width}:${box.depth}:${box.yaw ?? 0}`;
     if (footprints.has(key)) continue;
-    footprints.set(key, { ...box, key, color: piers.has(box) ? '#d5c6a0' : containers.has(box) ? '#b99b67' : warehouses.has(box) ? '#bdcdca' : '#9ca99b' });
+    footprints.set(key, { ...box, color: piers.has(box) ? '#d5c6a0' : containers.has(box) ? '#b99b67' : warehouses.has(box) ? '#bdcdca' : '#9ca99b' });
   }
   return [...footprints.values()];
 }
-const mapFootprints = {
-  valley: [], factory: urbanFootprints('factory'), harbor: urbanFootprints('harbor'),
-  desert: explorationFootprints('desert'), downtown: explorationFootprints('downtown'), mountains: explorationFootprints('mountains'),
-};
+interface MapRectangle { x: number; z: number; width: number; depth: number; yaw?: number }
+
+// Batch in world coordinates. Panning and following only change the parent
+// transform, and the SVG clip path keeps the visible area inside the map.
+function rectanglePath({ x, z, width, depth, yaw }: MapRectangle) {
+  if (!yaw) return `M${x - width / 2} ${z - depth / 2}h${width}v${depth}h${-width}Z`;
+  const cos = Math.cos(yaw), sin = Math.sin(yaw);
+  const dx = width * cos, dz = -width * sin;
+  const crossX = depth * sin, crossZ = depth * cos;
+  return `M${x - (dx + crossX) / 2} ${z - (dz + crossZ) / 2}l${dx} ${dz} ${crossX} ${crossZ} ${-dx} ${-dz}Z`;
+}
+
+function buildBaseLayer(mapId: MapId) {
+  const layout = getMapLayout(mapId);
+  const roads = isExplorationMap(mapId) ? getExplorationLayout(mapId).roads : layout.roads.surfaces;
+  const crossings = mapId === 'downtown' ? downtownCrosswalks() : layout.roads.markings.filter(marking => marking.kind === 'zebra');
+  const boxes = isExplorationMap(mapId) ? explorationFootprints(mapId) : urbanFootprints(mapId);
+  const footprints = new Map<string, string>();
+  for (const box of boxes) {
+    footprints.set(box.color, (footprints.get(box.color) ?? '') + rectanglePath(box));
+  }
+  return {
+    roads: roads.map(rectanglePath).join(''),
+    crossings: crossings.map(rectanglePath).join(''),
+    footprints: Array.from(footprints),
+  };
+}
 
 function closedPath(points: MapPoint[]) {
   return points.length ? `M ${points.map(({ x, y }) => `${x.toFixed(2)} ${y.toFixed(2)}`).join(' L ')} Z` : '';
@@ -84,9 +107,7 @@ export default function Minimap({ telemetry, mode, mapId }: MinimapProps) {
   const worldBounds = selectedMap.bounds;
   const layout = getMapLayout(mapId);
   const isValley = mapId === 'valley';
-  const exploration = isExplorationMap(mapId) ? getExplorationLayout(mapId) : null;
-  const roadSurfaces = exploration?.roads ?? layout.roads.surfaces;
-  const roadCrossings = useMemo(() => mapId === 'downtown' ? DOWNTOWN_CROSSWALKS : layout.roads.markings.filter(marking => marking.kind === 'zebra'), [mapId, layout]);
+  const baseLayer = useMemo(() => isValley ? null : buildBaseLayer(mapId), [mapId, isValley]);
   const [mapView, setMapView] = useState<MapView>(mode === 'race' ? 'route' : 'world');
   const [zoomIndex, setZoomIndex] = useState(0);
   const [cameraMode, setCameraMode] = useState<MapCameraMode>('overview');
@@ -186,7 +207,6 @@ export default function Minimap({ telemetry, mode, mapId }: MinimapProps) {
     else if (event.key === '-') { event.preventDefault(); changeZoom(-1); }
     else if (event.key === ' ') event.preventDefault();
   };
-  const showCrossings = mapView !== 'world' || zoom > 2;
   const geography = useMemo(() => {
     const projection = createProjection(bounds);
     const riverLabel = RIVER_SAMPLES[Math.floor(RIVER_SAMPLES.length / 2)];
@@ -204,19 +224,15 @@ export default function Minimap({ telemetry, mode, mapId }: MinimapProps) {
         path: closedPath(lake.boundary.map(point => projection.project(point.x, point.z))),
       })),
       fishSchools: (isValley ? fishCenters : []).map(school => ({ ...school, position: projection.project(school.x, school.z) })),
-      urbanBoxes: mapFootprints[mapId].filter(box => {
-        const radius = Math.hypot(box.width, box.depth) / 2;
-        return box.x + radius >= bounds.minX && box.x - radius <= bounds.maxX && box.z + radius >= bounds.minZ && box.z - radius <= bounds.maxZ;
-      }).map(box => ({ ...box, position: projection.project(box.x, box.z), width: box.width * projection.scale, depth: box.depth * projection.scale })),
-      roads: roadSurfaces.filter(intersectsView).map(road => ({ ...road, position: projection.project(road.x, road.z), width: road.width * projection.scale, depth: road.depth * projection.scale })),
-      crossings: (showCrossings ? roadCrossings.filter(intersectsView) : []).map(marking => ({ ...marking, position: projection.project(marking.x, marking.z), width: marking.width * projection.scale, depth: marking.depth * projection.scale })),
       landmarks: layout.landmarks.filter(landmark => !isOutsideBounds(landmark, bounds)).map(landmark => ({ ...landmark, position: projection.project(landmark.x, landmark.z) })),
       shore: projection.project(HARBOR_SHORE_X, worldBounds.minZ),
       seaCorner: projection.project(worldBounds.maxX, worldBounds.maxZ),
       ships: layout.ships.filter(ship => intersectsView({ ...ship, depth: ship.length })).map(ship => ({ ...ship, position: projection.project(ship.x, ship.z), width: ship.width * projection.scale, length: ship.length * projection.scale })),
     };
-  }, [bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ, mapId, isValley, layout, roadSurfaces, roadCrossings, worldBounds, showCrossings]);
+  }, [bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ, mapId, isValley, layout, worldBounds]);
 
+  const origin = geography.project(0, 0);
+  const worldTransform = `translate(${origin.x} ${origin.y}) scale(${geography.scale})`;
   const points = selectedMap.checkpoints.map(({ position }) => geography.project(position.x, position.z));
   const start = geography.project(selectedMap.spawn.x, selectedMap.spawn.z);
   const outsideView = isOutsideBounds(telemetry.position, bounds);
@@ -321,18 +337,20 @@ export default function Minimap({ telemetry, mode, mapId }: MinimapProps) {
         </defs>
         <rect x={geography.left} y={geography.top} width={geography.width} height={geography.height} rx="3" fill={isValley ? '#273e2d' : mapId === 'desert' ? '#bda46b' : '#35413c'} fillOpacity="0.65" stroke="#a5b89a" strokeOpacity="0.16" strokeWidth="0.6" />
         <g clipPath={`url(#${clipId})`}>
-          {isExplorationMap(mapId) && <g transform={`translate(${geography.project(0, 0).x} ${geography.project(0, 0).y}) scale(${geography.scale})`} aria-hidden="true">
-            {EXPLORATION_TERRAIN_PATHS[mapId].map(level => <path key={level.color} d={level.path} fill={level.color} fillOpacity="0.8" />)}
+          {isExplorationMap(mapId) && <g transform={worldTransform} aria-hidden="true">
+            {getTerrainPaths(mapId).map(level => <path key={level.color} d={level.path} fill={level.color} fillOpacity="0.8" />)}
           </g>}
           <rect width="180" height="150" fill={`url(#${gridId})`} />
-          {!isValley && <>
+          {baseLayer && <>
             {mapId === 'harbor' && <rect x={geography.shore.x} y={geography.shore.y} width={geography.seaCorner.x - geography.shore.x} height={geography.seaCorner.y - geography.shore.y} fill="#6094a8" fillOpacity="0.72"><title>{t('海岸与港口水区')}</title></rect>}
-            <g aria-label={t('道路与十字路口')}>
-              {geography.roads.map((road, index) => <rect key={`road-${index}`} x={road.position.x - road.width / 2} y={road.position.y - road.depth / 2} width={road.width} height={road.depth} fill="#192524" fillOpacity="0.85" />)}
-              {!compactSymbols && geography.crossings.map((crossing, index) => <rect key={`crossing-${index}`} x={crossing.position.x - crossing.width / 2} y={crossing.position.y - crossing.depth / 2} width={crossing.width} height={crossing.depth} fill="#eeeedb" fillOpacity="0.85" />)}
+            <g transform={worldTransform} className="minimap-base-layer">
+              <g aria-label={t('道路与十字路口')} fillOpacity="0.85">
+                <path d={baseLayer.roads} fill="#192524" />
+                {!compactSymbols && <path d={baseLayer.crossings} fill="#eeeedb" />}
+              </g>
+              {baseLayer.footprints.map(([color, path]) =>
+                <path key={color} d={path} fill={color} fillOpacity="0.72" stroke="#202f2a" strokeWidth={0.25 / geography.scale} />)}
             </g>
-            {geography.urbanBoxes.map(box => <rect key={box.key} x={-box.width / 2} y={-box.depth / 2} width={box.width} height={box.depth}
-              transform={`translate(${box.position.x} ${box.position.y}) rotate(${-(box.yaw ?? 0) * 180 / Math.PI})`} fill={box.color} fillOpacity="0.72" stroke="#202f2a" strokeWidth="0.25" />)}
             {geography.ships.map(ship => <g key={ship.id} transform={`translate(${ship.position.x} ${ship.position.y})`}>
               <title>{t('货轮 {name}', { name: t(ship.name) })}</title>
               <path d={`M 0 ${-ship.length / 2} L ${ship.width / 2} ${-ship.length / 2 + ship.width / 2} L ${ship.width / 2} ${ship.length / 2} L ${-ship.width / 2} ${ship.length / 2} L ${-ship.width / 2} ${-ship.length / 2 + ship.width / 2} Z`} fill="none" stroke="#dae5df" strokeWidth="0.85" />

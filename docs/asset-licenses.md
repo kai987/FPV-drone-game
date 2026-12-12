@@ -34,7 +34,13 @@ Use case: stylized-concept. Asset type: high resolution distant alpine sky panor
 
 ## 生成素材
 
-`pine-tree.webp`、`grass-texture.webp`、`weathered-rock.webp`及docs内设计参考由内置Image Gen生成。源码采用仓库MIT许可；这些素材随项目提供。原始生成说明与视觉验证见[design.md](./design.md)。WebP是已有素材的离线格式转换，没有重新生成、裁切、重绘或降低分辨率，也没有改变素材来源。
+`pine-tree.webp`、`grass-texture.webp`、`weathered-rock.webp`及docs内设计参考由内置Image Gen生成。源码采用仓库MIT许可；这些素材随项目提供。原始生成说明与视觉验证见[design.md](./design.md)。原尺寸 WebP 是已有素材的离线格式转换，没有重新生成、裁切、重绘或降低分辨率，也没有改变素材来源。
+
+### 移动端贴图
+
+`public/assets/mobile/` 中的五张 WebP 均由上级目录的同名纹理缩小而成，沿用各自的来源和许可。松树为 512×768（质量 86），草地、风化岩、高山岩石和积雪为 768×768（质量 82），共 915,532 字节。全景图另行选择，原尺寸资源全部保留。
+
+在仓库根目录运行 `node scripts/mobile-textures.mjs` 可重新生成这些版本。脚本使用本机的 `dwebp` 和 `cwebp`，常规构建直接使用仓库中已有的文件。
 
 ### 加载资源编码优化
 
