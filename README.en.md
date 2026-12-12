@@ -224,9 +224,11 @@ Coverage includes numerical compatibility across seven drones, two handling mode
 
 CI runs Playwright’s Chromium smoke suite at desktop 1440×960 and mobile-equivalent 390×844. Browser checks cover six-map preparation, map/drone/day-night/settings interactions, rendered output, and console health. Mobile viewport and touch emulation are not physical-device GPU benchmarks; Safari on physical iPhone/iPad devices remains unverified. Real drone performance is outside the test scope.
 
-Desktop and touch tests run in parallel on the same production build. Each browser test step has a 30-minute timeout. Pages receives the tested build only after both jobs pass.
+Desktop and touch tests each run in three parallel shards against one production build. Each runner uses one Playwright worker to avoid CPU contention during software rendering. Each shard has a 30-minute test limit and a separate report retained for seven days. Pages publishes the tested build only after all six shards pass.
 
-Linux CI uses software rendering, with a 60-second limit for actions and captures. Touch-flight evidence is captured after the gesture assertions and a pause. To exercise the same rendering path locally after a production build, run `CI=1 PLAYWRIGHT_SOFTWARE_WEBGL=1 npm run test:e2e`.
+New commits cancel superseded checks on the same branch or PR. After a branch build, CI checks for a queued or running PR workflow for the same repository, branch and commit. If it finds one, only the PR runs the browser suite. If the lookup fails, the branch runs the full suite.
+
+Linux CI uses software rendering, with a 60-second limit for actions and captures. Touch-flight evidence is captured after the gesture assertions and a pause. To exercise the same rendering path locally after a production build, run `CI=1 PLAYWRIGHT_SOFTWARE_WEBGL=1 npm run test:e2e`. To reproduce just the first desktop shard, append `-- --project=chromium-desktop --fully-parallel --shard=1/3`.
 
 ## Artwork and license
 
