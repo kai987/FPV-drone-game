@@ -399,6 +399,13 @@ export function createUrbanWorld(runtime: RustRuntime, kernel: WorldKernel, map:
     }
   }
   const lampSites: THREE.Vector3[] = [];
+  // Most street furniture is axis-aligned. Compute rotated bounds once and
+  // reject distant rows before transforming a lamp into obstacle coordinates.
+  const lampObstacles = layout.boxes.filter(box => box.base < 15.8 && box.base + box.height > 2.1).map(box => {
+    const c = Math.cos(box.yaw ?? 0), s = Math.sin(box.yaw ?? 0);
+    const halfWidth = box.width / 2 + 0.3, halfDepth = box.depth / 2 + 0.3;
+    return { x: box.x, z: box.z, c, s, halfWidth, halfDepth, extentZ: Math.abs(s) * halfWidth + Math.abs(c) * halfDepth };
+  });
   for (const road of roads.surfaces) {
     const vertical = road.depth > road.width;
     const start = vertical ? road.z - road.depth / 2 : road.x - road.width / 2;
@@ -412,11 +419,12 @@ export function createUrbanWorld(runtime: RustRuntime, kernel: WorldKernel, map:
       // the connected pavement and buildings, cargo and elevated structures.
       if (roads.surfaces.some(surface => Math.abs(x - surface.x) < surface.width / 2 + 1
         && Math.abs(z - surface.z) < surface.depth / 2 + 1)) continue;
-      if (layout.boxes.some(solid => {
-        if (solid.base >= 15.8 || solid.base + solid.height <= 2.1) return false;
-        const c = Math.cos(solid.yaw ?? 0), s = Math.sin(solid.yaw ?? 0);
-        return Math.abs((x - solid.x) * c - (z - solid.z) * s) < solid.width / 2 + 0.3
-          && Math.abs((x - solid.x) * s + (z - solid.z) * c) < solid.depth / 2 + 0.3;
+      if (lampObstacles.some(solid => {
+        const dz = z - solid.z;
+        if (Math.abs(dz) > solid.extentZ) return false;
+        const dx = x - solid.x;
+        return Math.abs(dx * solid.c - dz * solid.s) < solid.halfWidth
+          && Math.abs(dx * solid.s + dz * solid.c) < solid.halfDepth;
       })) continue;
       const tipX = x - (vertical ? side * 3 : 0), tipZ = z - (vertical ? 0 : side * 3);
       cylinder(steel, x, 8.5, z, 0.14, 13);

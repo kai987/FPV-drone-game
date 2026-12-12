@@ -28,6 +28,24 @@ function area(rect: RoadRectangle, padding = 0, yaw = 0): Area {
 function overlap(a: Area, b: Area): boolean {
   return a.minX < b.maxX - EPS && a.maxX > b.minX + EPS && a.minZ < b.maxZ - EPS && a.maxZ > b.minZ + EPS;
 }
+// Road construction makes thousands of short clearance/clip queries. Keep
+// insertion order for clipping, including rectangles that span several rows.
+function indexAreas(areas: readonly Area[]) {
+  const row = (z: number) => Math.floor(z / 128);
+  const rows = new Map<number, Area[]>();
+  for (const a of areas) {
+    const first = row(a.minZ), last = row(a.maxZ);
+    if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || last - first > 256) return () => areas;
+    for (let z = first; z <= last; z++) {
+      const bucket = rows.get(z);
+      if (bucket) bucket.push(a);
+      else rows.set(z, [a]);
+    }
+  }
+  return (query: Area): readonly Area[] =>
+    row(query.minZ) === row(query.maxZ) ? rows.get(row(query.minZ)) ?? [] : areas;
+}
+
 function contains(a: Area, p: AccessPoint, inset = 0): boolean {
   return p.x >= a.minX + inset - EPS && p.x <= a.maxX - inset + EPS
     && p.z >= a.minZ + inset - EPS && p.z <= a.maxZ - inset + EPS;
@@ -75,10 +93,10 @@ function subtract(rect: RoadRectangle, cut: Area): RoadRectangle[] {
     .map(piece => ({ x: (piece.minX + piece.maxX) / 2, z: (piece.minZ + piece.maxZ) / 2,
       width: piece.maxX - piece.minX, depth: piece.maxZ - piece.minZ }));
 }
-function clip<T extends RoadRectangle>(rect: T, cuts: readonly Area[]): T[] {
+function clip<T extends RoadRectangle>(rect: T, nearby: ReturnType<typeof indexAreas>): T[] {
   let pieces: T[] = [rect];
   const original = area(rect);
-  for (const cut of cuts) {
+  for (const cut of nearby(original)) {
     if (!overlap(original, cut)) continue;
     const next: T[] = [];
     for (const piece of pieces) {
@@ -101,9 +119,10 @@ function junctionLayout(base: UrbanRoadNetwork, lines: readonly Line[], surfaces
   }));
   const axes = [...existing, ...lines.map(line => ({ ...line, width: WIDTH }))];
   const horizontal = axes.filter(line => line.axis === 'x'), vertical = axes.filter(line => line.axis === 'z');
+  const nearbySurfaces = indexAreas(surfaces.map(surface => area(surface)));
   const candidates = new Map<string, RoadIntersection>(), covered = (rect: RoadRectangle) => {
-    const a = area(rect); return surfaces.some(surface => {
-      const b = area(surface); return b.minX <= a.minX + EPS && b.maxX >= a.maxX - EPS
+    const a = area(rect); return nearbySurfaces(a).some(b => {
+      return b.minX <= a.minX + EPS && b.maxX >= a.maxX - EPS
         && b.minZ <= a.minZ + EPS && b.maxZ >= a.maxZ - EPS;
     });
   };
@@ -194,18 +213,24 @@ export function createBuildingAccessRoads(baseNetwork: UrbanRoadNetwork, warehou
       paved[id] = 1; distance[id] = 0; enqueue(id);
     }
   }
+  const relax = (id: number, next: number) => {
+    if (blocked[next] || distance[next] >= 0 && distance[next] <= distance[id] + 1) return;
+    distance[next] = distance[id] + 1;
+    parent[next] = id;
+    enqueue(next);
+  };
   const flood = () => {
     while (pending) {
       const id = queue[head]; head = (head + 1) % count; pending--; queued[id] = 0;
-      const x = id % columns, z = Math.floor(id / columns);
-      for (const next of [x > 0 ? id - 1 : -1, x + 1 < columns ? id + 1 : -1,
-        z > 0 ? id - columns : -1, z + 1 < rows ? id + columns : -1]) {
-        if (next < 0 || blocked[next] || distance[next] >= 0 && distance[next] <= distance[id] + 1) continue;
-        distance[next] = distance[id] + 1; parent[next] = id; enqueue(next);
-      }
+      const x = id % columns;
+      if (x > 0) relax(id, id - 1);
+      if (x + 1 < columns) relax(id, id + 1);
+      if (id >= columns) relax(id, id - columns);
+      if (id + columns < count) relax(id, id + columns);
     }
   };
   flood();
+  const nearbyObstacles = indexAreas(obstacles);
   const clear = (rect: RoadRectangle, footway = false): boolean => {
     const a = area(rect);
     if (footway) {
@@ -213,7 +238,7 @@ export function createBuildingAccessRoads(baseNetwork: UrbanRoadNetwork, warehou
       else { a.minX -= 2; a.maxX += 2; }
     }
     return a.minX >= bounds.minX - EPS && a.maxX <= bounds.maxX + EPS && a.minZ >= bounds.minZ - EPS
-      && a.maxZ <= bounds.maxZ + EPS && !obstacles.some(obstacle => overlap(a, obstacle));
+      && a.maxZ <= bounds.maxZ + EPS && !nearbyObstacles(a).some(obstacle => overlap(a, obstacle));
   };
   const pathClear = (points: readonly AccessPoint[]): boolean => {
     for (let i = 1; i < points.length; i++) {
@@ -284,30 +309,34 @@ export function createBuildingAccessRoads(baseNetwork: UrbanRoadNetwork, warehou
   }
   const surfaces = [...baseNetwork.surfaces, ...added, ...corners.values()];
   const pavedAreas = surfaces.map(surface => area(surface));
-  const kerbs: RoadRectangle[] = baseNetwork.kerbs.flatMap(kerb => clip(kerb, surfaces.slice(baseNetwork.surfaces.length).map(rect => area(rect))));
+  const nearbyPavement = indexAreas(pavedAreas);
+  const nearbyAdditions = indexAreas(pavedAreas.slice(baseNetwork.surfaces.length));
+  const kerbs: RoadRectangle[] = baseNetwork.kerbs.flatMap(kerb => clip(kerb, nearbyAdditions));
   for (const line of serviceLines) for (const side of [-1, 1]) {
     const curb = rectangle({ ...line, coordinate: line.coordinate + side * 7 }, 1.6);
-    kerbs.push(...clip(curb, pavedAreas).filter(piece => clear(piece)));
+    kerbs.push(...clip(curb, nearbyPavement).filter(piece => clear(piece)));
   }
   const junctions = junctionLayout(baseNetwork, serviceLines, surfaces);
   const intersections = [...baseNetwork.intersections, ...junctions.junctions];
   const crossingAreas = intersections.flatMap(junction => junction.crossings.map(crossing => area(crossing)));
+  const nearbyCenters = indexAreas(junctions.centers);
+  const nearbyCrossings = indexAreas([...junctions.centers, ...crossingAreas]);
   const markings: RoadMarking[] = baseNetwork.markings.flatMap(marking => clip(marking,
-    marking.kind === 'zebra' ? junctions.centers : [...junctions.centers, ...crossingAreas]));
+    marking.kind === 'zebra' ? nearbyCenters : nearbyCrossings));
   for (const line of serviceLines) if (line.end - line.start >= 64) {
     for (let along = line.start + 18; along < line.end - 18; along += 18) {
       const dash: RoadMarking = line.axis === 'x'
         ? { kind: 'center', x: along, z: line.coordinate, width: 6, depth: 0.2 }
         : { kind: 'center', x: line.coordinate, z: along, width: 0.2, depth: 6 };
       // A base road already supplies its own lane markings in an overlap.
-      if (!baseAreas.some(base => contains(base, dash)) && clear(dash)) markings.push(...clip(dash, [...junctions.centers, ...crossingAreas]));
+      if (!baseAreas.some(base => contains(base, dash)) && clear(dash)) markings.push(...clip(dash, nearbyCrossings));
     }
   }
   markings.push(...junctions.markings.filter(marking => marking.kind === 'zebra'
     || crossingAreas.every(crossing => !overlap(area(marking), crossing))));
-  const network = { surfaces, kerbs: kerbs.flatMap(kerb => clip(kerb, [...junctions.centers, ...crossingAreas])),
+  const network = { surfaces, kerbs: kerbs.flatMap(kerb => clip(kerb, nearbyCrossings)),
     markings, intersections };
-  for (const access of accesses) access.surfaceIndices = surfaces.flatMap((surface, index) =>
-    access.points.some(p => contains(area(surface), p)) ? [index] : []);
+  for (const access of accesses) access.surfaceIndices = pavedAreas.flatMap((surface, index) =>
+    access.points.some(p => contains(surface, p)) ? [index] : []);
   return { network, accesses, unreachable };
 }

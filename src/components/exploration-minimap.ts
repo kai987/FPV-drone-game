@@ -25,24 +25,33 @@ function terrainPaths(id: 'desert' | 'mountains') {
   return levels.filter(level => level.path);
 }
 
-export const EXPLORATION_TERRAIN_PATHS = {
-  desert: terrainPaths('desert'), downtown: [], mountains: terrainPaths('mountains'),
-};
+const terrain = new Map<ExplorationMapId, ReturnType<typeof terrainPaths>>();
+export function getTerrainPaths(id: ExplorationMapId) {
+  if (id === 'downtown') return [];
+  let paths = terrain.get(id);
+  if (!paths) {
+    paths = terrainPaths(id);
+    terrain.set(id, paths);
+  }
+  return paths;
+}
 
 export function explorationFootprints(id: ExplorationMapId) {
   const layout = getExplorationLayout(id);
-  return [...layout.buildings, ...layout.rocks].map((solid, index) => ({
-    ...solid, key: `${id}-${index}`, color: id === 'downtown' ? '#becacb' : solid.color,
+  return [...layout.buildings, ...layout.rocks].map(solid => ({
+    ...solid, color: id === 'downtown' ? '#becacb' : solid.color,
   }));
 }
 
 /** The same 32 m streets and crosswalk positions used by the 3D city. */
-export const DOWNTOWN_CROSSWALKS = DOWNTOWN_STREETS.flatMap(x => DOWNTOWN_STREETS.flatMap(z =>
-  [-1, 1].flatMap(side => Array.from({ length: 13 }, (_, index) => {
-    const stripe = -10.8 + index * 1.8;
-    return [
-      { x: x + stripe, z: z + side * 23, width: 0.9, depth: 6 },
-      { x: x + side * 23, z: z + stripe, width: 6, depth: 0.9 },
-    ];
-  }).flat()),
-));
+export function downtownCrosswalks() {
+  return DOWNTOWN_STREETS.flatMap(x => DOWNTOWN_STREETS.flatMap(z =>
+    [-1, 1].flatMap(side => Array.from({ length: 13 }, (_, index) => {
+      const stripe = -10.8 + index * 1.8;
+      return [
+        { x: x + stripe, z: z + side * 23, width: 0.9, depth: 6 },
+        { x: x + side * 23, z: z + stripe, width: 6, depth: 0.9 },
+      ];
+    }).flat()),
+  ));
+}

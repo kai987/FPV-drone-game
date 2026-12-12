@@ -15,6 +15,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -32,21 +33,59 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run build
+      - name: Share the production build
+        uses: actions/upload-artifact@v4
+        with:
+          name: flight-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
+
+  browser:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [chromium-desktop, chromium-touch]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: flight-dist
+          path: dist
       - name: Install browser test runtime
         run: npx playwright install --with-deps chromium
-      - name: Exercise desktop and touch flight in Chromium
-        run: npm run test:e2e
+      - name: Exercise flight in Chromium
+        timeout-minutes: 30
+        run: npm run test:e2e -- --project=${{ matrix.project }}
       - name: Keep browser test evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: browser-test-report
+          name: browser-test-report-${{ matrix.project }}
           path: |
             playwright-report/
             test-results/
           retention-days: 7
+
+  pages:
+    needs: browser
+    if: inputs.pages_artifact && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: flight-dist
+          path: dist
       - name: Upload tested site for Pages
-        if: inputs.pages_artifact && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v4
         with:
           path: ./dist

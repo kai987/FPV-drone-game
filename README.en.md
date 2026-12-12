@@ -90,7 +90,9 @@ Touch gestures are enabled only when the primary pointer is coarse; narrowing a 
 
 ### Graphics and control preferences
 
-Changing quality during a flight applies the new rendering resolution immediately. Resume at the same position and time. Shadows, panoramas and terrain detail change when you return to the start. Changing a preset before takeoff prepares all six maps again.
+Changing quality during a flight applies the new rendering resolution immediately. Resume at the same position and time. Shadows, panoramas and terrain detail change when you return to the start, press `R` to restart, or begin another flight from the results screen. Changing a preset before takeoff prepares all six maps again.
+
+Auto on touch-first devices and Low on all devices use smaller tree, grass, rock and snow textures. Medium and High use the original textures. The panorama is selected separately as shown below.
 
 | Quality | Panorama texture width | DPR cap | Shadow-map side |
 | --- | --- | --- | --- |
@@ -221,6 +223,8 @@ docs/asset-licenses.md      Asset sources and offline processing records
 Coverage includes numerical compatibility across seven drones, two handling modes, four wind strengths, eight directions, and 30/60/120 fps; complete Valley and urban eight-ring routes using ordinary controls; pause, invalid time steps, bounds, bridges, roofs/decks, elevated and rotated-object collisions, weapon lifecycles, layered impact surfaces, records and language storage, map caching, and resource cleanup. Seeded scenery, complete terrain heights/colors, water textures/flow, batched fish/livestock/explosion animation, expanded-map roads, berths, land/water boundaries, and minimap bounds are also checked.
 
 CI runs Playwright’s Chromium smoke suite at desktop 1440×960 and mobile-equivalent 390×844. Browser checks cover six-map preparation, map/drone/day-night/settings interactions, rendered output, and console health. Mobile viewport and touch emulation are not physical-device GPU benchmarks; Safari on physical iPhone/iPad devices remains unverified. Real drone performance is outside the test scope.
+
+Desktop and touch tests run in parallel on the same production build. Each browser test step has a 30-minute timeout. Pages receives the tested build only after both jobs pass.
 
 Linux CI uses software rendering, with a 60-second limit for actions and captures. Touch-flight evidence is captured after the gesture assertions and a pause. To exercise the same rendering path locally after a production build, run `CI=1 PLAYWRIGHT_SOFTWARE_WEBGL=1 npm run test:e2e`.
 

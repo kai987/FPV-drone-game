@@ -2,6 +2,11 @@
 export function createAssetCache<Key, Resource>(load: (key: Key) => Promise<Resource>) {
   const pending = new Map<Key, Promise<Resource>>();
   return {
+    // Existing consumers keep their promises, even when a new scene uses
+    // different image sizes. Only drop the cache's own references.
+    retain(keys: ReadonlySet<Key>) {
+      for (const key of pending.keys()) if (!keys.has(key)) pending.delete(key);
+    },
     load(key: Key) {
       let resource = pending.get(key);
       if (!resource) {

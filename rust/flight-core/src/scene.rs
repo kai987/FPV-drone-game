@@ -343,35 +343,49 @@ pub fn terrain_color(palette: &[f64], point: &[f64], spacing: f64) -> [f64; 3] {
 pub fn ripple_texture(size: usize) -> Vec<u8> {
     let mut pixels = vec![0; size * size * 4];
     let mut random = Random(821);
+    // Each wave has integer frequencies, so there are only size distinct
+    // phases across the tile. Reuse the same samples even for negative slopes.
     let mut waves = Vec::with_capacity(48);
     for i in 0..48 {
-        let x = (8.0 + random.next() * 48.0).round();
-        let z = ((random.next() - 0.5) * 20.0 + 0.5).floor();
-        let length = x.hypot(z);
-        waves.push((
-            x,
-            z,
-            random.next() * TAU,
-            (0.55 + random.next() * 0.45) / ((i + 6) as f64).sqrt(),
-            length,
-        ));
+        let mut samples = vec![[0.0; 3]; size];
+        let wx = (8.0 + random.next() * 48.0).round();
+        let wz = ((random.next() - 0.5) * 20.0 + 0.5).floor();
+        let phase = random.next() * TAU;
+        let weight = (0.55 + random.next() * 0.45) / ((i + 6) as f64).sqrt();
+        let length = wx.hypot(wz);
+        for (index, sample) in samples.iter_mut().enumerate() {
+            let angle = index as f64 / size as f64 * TAU + phase;
+            let slope = angle.cos() * weight;
+            *sample = [
+                slope * wx / length,
+                slope * wz / length,
+                angle.sin() * weight,
+            ];
+        }
+        waves.push((wx as usize % size, wz as isize, samples));
     }
-    for y in 0..size {
-        for x in 0..size {
-            let mut values = [0.0; 3];
-            for &(wx, wz, phase, weight, length) in &waves {
-                let angle = (x as f64 * wx + y as f64 * wz) / size as f64 * TAU + phase;
-                let slope = angle.cos() * weight;
-                values[0] += slope * wx / length;
-                values[1] += slope * wz / length;
-                values[2] += angle.sin() * weight;
+    // Accumulate one row at a time to keep the working set linear in tile width.
+    let mut row = vec![[0.0; 3]; size];
+    for (y, output) in pixels.chunks_exact_mut(size * 4).enumerate() {
+        row.fill([0.0; 3]);
+        for (step, wz, samples) in &waves {
+            let mut index = (y as isize * wz).rem_euclid(size as isize) as usize;
+            for value in &mut row {
+                let sample = samples[index];
+                for c in 0..3 {
+                    value[c] += sample[c];
+                }
+                index += step;
+                if index >= size {
+                    index -= size;
+                }
             }
-            let offset = (y * size + x) * 4;
+        }
+        for (pixel, value) in output.chunks_exact_mut(4).zip(&row) {
             for c in 0..3 {
-                pixels[offset + c] =
-                    (127.5 + (values[c] * 0.3).clamp(-1.0, 1.0) * 127.5).round() as u8;
+                pixel[c] = (127.5 + (value[c] * 0.3).clamp(-1.0, 1.0) * 127.5).round() as u8;
             }
-            pixels[offset + 3] = 255;
+            pixel[3] = 255;
         }
     }
     pixels
