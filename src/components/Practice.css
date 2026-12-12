@@ -1,0 +1,61 @@
+.practice-chain {
+  position: absolute;
+  pointer-events: none;
+  z-index: 3;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 13px 10px;
+  color: #e2fa85;
+  background: #18281ef0;
+  border: 1px solid #ffffff54;
+  border-radius: 10px;
+  box-shadow: 0 3px 15px #0a140d2e;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.practice-chain b { min-width: 40px; text-align: right; color: white; }
+.practice-chain i {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: #dcf682;
+  transform-origin: left;
+}
+.practice-summary {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  margin: 0 0 16px;
+  padding: 10px 0;
+  border-block: 1px solid #90a08066;
+  font-variant-numeric: tabular-nums;
+}
+.practice-summary dt { font-size: 10px; opacity: .78; }
+.practice-summary dd { margin: 3px 0 0; font-size: 16px; font-weight: 600; }
+@media (prefers-reduced-motion: no-preference) {
+  .practice-chain { animation: practice-pop .26s ease-out; }
+  .practice-chain i { transition: transform .12s linear; }
+  @keyframes practice-pop {
+    from { transform: translate(-50%, 8px) scale(.94); opacity: .3; }
+  }
+}
+@media (max-width: 980px), (pointer: coarse) {
+  .practice-chain { bottom: 8px; padding: 5px 8px 7px; font-size: 10px; }
+  .practice-summary { padding: 5px 0; margin-bottom: 8px; }
+  .practice-summary dd { font-size: 13px; }
+}
+@media (pointer: coarse) {
+  .practice-chain { left: 78px; bottom: max(88px, calc(env(safe-area-inset-bottom) + 68px)); }
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
+  .practice-chain { bottom: 6px; }
+  .practice-chain ~ .touch-gesture-controls .touch-gesture-hint {
+    left: calc(50% + 70px);
+    max-width: calc(100% - 168px);
+  }
+}

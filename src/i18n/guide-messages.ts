@@ -11,9 +11,9 @@ export const GUIDE_MESSAGES = {
   '机枪连射（守卫者）': ['機銃連射（ガーディアン）', 'Machine gun (Guardian)'],
   '守卫者：按住机枪连射，松开停止': ['ガーディアン：長押しで機銃を連射、離すと停止', 'Guardian: hold to fire the machine gun, release to stop'],
   '守卫者：瞄准与射击': ['ガーディアン：照準と射撃', 'Guardian: aim and fire'],
-  '在机库选择 GUARDIAN 守卫者，使用机腹机枪练习打靶。按住 F、锁定鼠标视角后的左键，或长按射击按钮连射，松开即停。子弹从机腹下方的枪口射向屏幕中心准星所指的位置，可用鼠标或方向键调整视角，按 V 切换俯视瞄准或第一视角。每弹匣 40 发，每秒 24 发，用完自动装填 2.4 秒；保持按压会在装填后继续射击。每个靶标首次命中得 100 分，暂停或打开菜单会停止射击。守卫者使用机枪，其余六款使用炸弹。': [
-    'ハンガーで GUARDIAN ガーディアンを選び、機体下部の機銃で標的射撃を練習します。Fキー、マウス視点をロックした状態で左ボタン、または射撃ボタンを押し続けると連射し、離すと止まります。弾は機体下の銃口から画面中央の照準が示す位置へ飛び、マウスや方向キーで視点を調整できます。Vで俯瞰照準やFPV視点に切り替えます。1弾倉40発、毎秒24発で、空になると2.4秒で自動補充します。押し続けると補充後に射撃を再開します。各標的への初回命中で100点を獲得し、一時停止やメニューを開くと射撃は止まります。ガーディアンは機銃、他の6機種は爆弾を使います。',
-    'Select GUARDIAN Guardian in the hangar for target practice with its underslung machine gun. Hold F, the left mouse button with mouse look locked, or the fire button to shoot; release to stop. Bullets leave the underslung muzzle toward the point indicated by the center reticle. Aim with the mouse or arrow keys, and use V for top-down aim or FPV view. Each magazine has 40 rounds, fires 24 rounds per second, and automatically reloads in 2.4 seconds when empty. Keep holding to resume after reloading. The first hit on each target earns 100 points. Pausing or opening a menu stops firing. Guardian uses the machine gun; the other six aircraft use bombs.',
+  '在机库选择 GUARDIAN 守卫者，使用机腹机枪练习打靶。按住 F、锁定鼠标视角后的左键，或长按射击按钮连射，松开即停。子弹从机腹下方的枪口射向屏幕中心准星所指的位置，可用鼠标或方向键调整视角，按 V 切换俯视瞄准或第一视角。每弹匣 40 发，每秒 24 发，用完自动装填 2.4 秒；保持按压会在装填后继续射击。每个靶标首次命中的基础分为 100 分，暂停或打开菜单会停止射击。守卫者使用机枪，其余六款使用炸弹。': [
+    'ハンガーで GUARDIAN ガーディアンを選び、機体下部の機銃で標的射撃を練習します。Fキー、マウス視点をロックした状態で左ボタン、または射撃ボタンを押し続けると連射し、離すと止まります。弾は機体下の銃口から画面中央の照準が示す位置へ飛び、マウスや方向キーで視点を調整できます。Vで俯瞰照準やFPV視点に切り替えます。1弾倉40発、毎秒24発で、空になると2.4秒で自動補充します。押し続けると補充後に射撃を再開します。初めて命中した標的の基本点は100点で、一時停止やメニューを開くと射撃は止まります。ガーディアンは機銃、他の6機種は爆弾を使います。',
+    'Select GUARDIAN Guardian in the hangar for target practice with its underslung machine gun. Hold F, the left mouse button with mouse look locked, or the fire button to shoot; release to stop. Bullets leave the underslung muzzle toward the point indicated by the center reticle. Aim with the mouse or arrow keys, and use V for top-down aim or FPV view. Each magazine has 40 rounds, fires 24 rounds per second, and automatically reloads in 2.4 seconds when empty. Keep holding to resume after reloading. The first hit on each target earns 100 base points. Pausing or opening a menu stops firing. Guardian uses the machine gun; the other six aircraft use bombs.',
   ],
   '手机上，守卫者的飞行画面左侧保留飞行手势，右侧「滑动瞄准」区域拖动调整准星；可同时按住底部射击按钮。瞄准区的按压不会让飞机自动加速。射击按钮松手即停；暂停后需要重新按住才能继续射击。底部面板保持紧凑，不遮挡飞行画面。': [
     'スマートフォンのガーディアンでは、飛行画面の左側で飛行ジェスチャー、右側の「スワイプで照準」エリアで照準を操作します。下の射撃ボタンを同時に押し続けられます。照準エリアを押しても機体は自動加速しません。射撃ボタンから指を離すと射撃が止まり、一時停止後は改めて押すと再開します。下部のパネルはコンパクトで飛行画面を遮りません。',
@@ -84,9 +84,9 @@ export const GUIDE_MESSAGES = {
     'Use Day / Night at the top right or press N during flight. Your position, timer and ammunition are preserved.',
   ],
   '在山谷里练习投弹': ['谷で爆弾投下を練習する', 'Practice bomb drops in the valley'],
-  '六款原有机型在计时挑战和自由飞行都可投弹。按 V 切换俯视瞄准，从目标上方投放；炸弹会继承无人机的飞行速度，减速悬停更容易命中。每轮携带 6 枚，连续投弹间隔 0.45 秒，用完后自动装填 3 秒。场内有 5 个地面靶标，每个首次命中加 100 分，重新开始会重置靶标和得分。': [
-    '従来の6機種はタイムアタックでも自由飛行でも爆弾を投下できます。V で俯瞰照準に切り替え、目標の上から投下してください。爆弾はドローンの速度を引き継ぐため、減速してホバリングすると当てやすくなります。1 回の飛行で 6 発を搭載し、連続投下の間隔は 0.45 秒です。使い切ると 3 秒で自動補充します。地上の標的は 5 個で、各標的への初回命中で 100 点を獲得します。やり直すと標的とスコアがリセットされます。',
-    'The original six aircraft can drop bombs in both Time trial and Free flight. Press V for top-down aim and release above the target. Bombs inherit aircraft velocity, so slow hovering makes hits easier. Each flight carries six bombs with a 0.45-second interval between drops. After they run out, reloading takes three seconds. There are five ground targets; the first hit on each earns 100 points. Restarting resets targets and scores.',
+  '六款原有机型在计时挑战和自由飞行都可投弹。按 V 切换俯视瞄准，从目标上方投放；炸弹会继承无人机的飞行速度，减速悬停更容易命中。每轮携带 6 枚，连续投弹间隔 0.45 秒，用完后自动装填 3 秒。场内有 5 个地面靶标，每个首次命中的基础分为 100 分，重新开始会重置靶标和得分。': [
+    '従来の6機種はタイムアタックでも自由飛行でも爆弾を投下できます。V で俯瞰照準に切り替え、目標の上から投下してください。爆弾はドローンの速度を引き継ぐため、減速してホバリングすると当てやすくなります。1 回の飛行で 6 発を搭載し、連続投下の間隔は 0.45 秒です。使い切ると 3 秒で自動補充します。地上の標的は 5 個で、初めて命中した標的の基本点は100点です。やり直すと標的とスコアがリセットされます。',
+    'The original six aircraft can drop bombs in both Time trial and Free flight. Press V for top-down aim and release above the target. Bombs inherit aircraft velocity, so slow hovering makes hits easier. Each flight carries six bombs with a 0.45-second interval between drops. After they run out, reloading takes three seconds. There are five ground targets; the first hit on each earns 100 base points. Restarting resets targets and scores.',
   ],
   '准备好了': ['準備できました', 'Ready to fly'],
 } satisfies MessageCatalog;

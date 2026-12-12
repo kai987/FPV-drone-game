@@ -298,3 +298,27 @@
   .app-shell .flight-hud .weapon-panel .weapon-panel-drop { min-width: 0; flex-direction: row; gap: 3px; font-size: 10px; padding: 3px; }
   .app-shell .flight-hud .weapon-panel .weapon-panel-drop svg { width: 13px; height: 13px; }
 }
+
+.weapon-panel .weapon-panel-drop { position: relative; overflow: hidden; }
+.practice-meter {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: #567528;
+  pointer-events: none;
+  transform-origin: left;
+}
+.weapon-panel-drop:disabled .practice-meter { background: #b9d562; }
+.weapon-panel[data-phase="reload"] .weapon-panel-drop {
+  color: #ffe5b1;
+  background: #473d29;
+  border-color: #ffcf8380;
+}
+.weapon-panel[data-phase="reload"] .practice-meter { background: #ffcc7a; }
+.weapon-panel[data-phase="cooldown"] .weapon-panel-drop { color: #efffb9; }
+.weapon-panel[data-phase="burst"] .practice-meter { background: #b85d2b; }
+.weapon-panel .practice-points { color: #e0fa86; }
+@media (prefers-reduced-motion: no-preference) {
+  .practice-points { animation: practice-points .35s ease-out; }
+  @keyframes practice-points { from { transform: scale(1.28); color: white; } }
+}

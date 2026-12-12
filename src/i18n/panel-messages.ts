@@ -1,6 +1,19 @@
 import type { MessageCatalog } from './locale';
 
 export const PANEL_MESSAGES = {
+  '连击': ['コンボ', 'Combo'],
+  '全部完成': ['クリア', 'Clear'],
+  '一轮全中': ['一巡クリア', 'Clean sweep'],
+  '一轮全中 +{bonus} · 总得分 {score}': ['一巡クリア +{bonus} · 合計 {score}点', 'Clean sweep +{bonus} · Total {score}'],
+  '投放次数': ['投下数', 'Drops'],
+  '发射次数': ['発射数', 'Shots'],
+  '最高连击': ['最大コンボ', 'Best combo'],
+  '下落中 ×{count}': ['落下中 ×{count}', 'In flight ×{count}'],
+  '练习连击': ['練習コンボ', 'Practice combos'],
+  '每个新靶标的基础分为 100 分。30 秒内再命中一个新靶标，倍率逐次升至 5 倍。用初始配额完成全部五个靶标，额外获得 250 分。暂停时连击计时也会暂停。': [
+    '初めて命中した標的の基本点は100点です。30秒以内に別の標的に命中すると倍率が1つずつ上がり、最大5倍になります。最初の持ち分で5つすべてをクリアすると、さらに250点を獲得します。一時停止中はコンボの残り時間も止まります。',
+    'Each new target is worth 100 base points. Clear another within 30 seconds to increase the multiplier by one, up to ×5. Clear all five with your starting supply for a 250-point bonus. Pausing freezes the combo timer.',
+  ],
   '风况设置，{direction}，{speed} 米每秒，{relative}': ['風の設定、{direction}、毎秒{speed}メートル、{relative}', 'Wind settings, {direction}, {speed} meters per second, {relative}'],
   '动态风况设置，实时来风方向 {degrees} 度，{direction}，{speed} 米每秒，{relative}': ['変動する風の設定、現在の風向{degrees}度、{direction}、毎秒{speed}メートル、{relative}', 'Dynamic wind settings, current wind from {degrees} degrees, {direction}, {speed} meters per second, {relative}'],
   '实际风向随时间平滑偏转 · 空速 {speed} km/h · 点击调整基准风况': ['風向は時間とともに滑らかに変化 · 対気速度 {speed} km/h · クリックで基準の風を調整', 'Wind direction shifts smoothly over time · Airspeed {speed} km/h · Click to adjust base wind'],
