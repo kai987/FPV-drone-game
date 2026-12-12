@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sandstoneMesa } from './scenery-models.ts';
 import type { RustRuntime } from './rust-runtime.ts';
 import type { WorldKernel } from './world-kernel.ts';
 import type { PanoramaOptions, WorldObstacle } from './world.ts';
@@ -118,16 +119,17 @@ export function createExplorationWorld(_runtime: RustRuntime, kernel: WorldKerne
       float grain=fract(sin(dot(floor(p*18.0),vec2(12.9898,78.233)))*43758.5453);
       float footprint=max(length(dFdx(p)),length(dFdy(p)));
       grain=mix(grain,0.5,smoothstep(0.025,0.18,footprint));
-      ${desert ? `float wave=sin(p.x*2.6+sin(p.y*0.24)*2.0+p.y*0.46);
+      ${desert ? `float drift = sin(p.y*.046 + sin(p.x*.034)*2.4) + sin(p.x*.093 + p.y*.042);
+        float wave=sin(p.x*2.6+sin(p.y*0.24)*2.0+p.y*0.46+drift);
         float ripple=wave*0.042*(1.0-smoothstep(0.08,0.45,footprint));
-        diffuseColor.rgb*=0.93+grain*0.1+ripple;` : `float crag=sin(p.x*0.77+sin(p.y*0.31))*sin(p.y*0.49+p.x*0.17);
+        diffuseColor.rgb*=0.9+grain*0.1+ripple+drift*.045;` : `float crag=sin(p.x*0.77+sin(p.y*0.31))*sin(p.y*0.49+p.x*0.17);
         diffuseColor.rgb*=0.94+grain*0.08+crag*0.035;`}
 
     `);
   };
   terrainMaterial.customProgramCacheKey = () => `exploration-ground-${id}-procedural-v3`;
   }
-  const sandLow = new THREE.Color('#b7955b'), sandHigh = new THREE.Color('#e1bd7d');
+  const sandLow = new THREE.Color('#ae6339'), sandHigh = new THREE.Color('#edba72');
   const meadow = new THREE.Color('#688064'), alpine = new THREE.Color('#8e9685'), granite = new THREE.Color('#8a9497'), snow = new THREE.Color('#eff4ee');
   function terrainPatch(minX: number, maxX: number, minZ: number, maxZ: number, segmentsX: number, segmentsZ: number) {
     const geometry = ownGeometry(new THREE.PlaneGeometry(maxX - minX, maxZ - minZ, segmentsX, segmentsZ));
@@ -285,7 +287,18 @@ export function createExplorationWorld(_runtime: RustRuntime, kernel: WorldKerne
     };
     rock.customProgramCacheKey = () => 'exploration-stratified-rock-v1';
     }
+    const mesas = desert ? [0, 1, 2].map(variant => ownGeometry(sandstoneMesa(variant))) : [];
+    const mesaMaterial = desert ? ownMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 })) : null;
+    if (mesaMaterial) {
+      mesaMaterial.onBeforeCompile = rock.onBeforeCompile;
+      mesaMaterial.customProgramCacheKey = () => 'sandstone-strata';
+    }
     for (const value of layout.rocks) {
+      if (value.mesa && mesaMaterial) {
+        batch(mesas[value.variant], mesaMaterial, { x: value.x, y: value.base, z: value.z,
+          width: value.width, height: value.height, depth: value.depth, yaw: 0, color: '#ffffff' });
+        continue;
+      }
       batch(stoneGeometry, rock, { x: value.x, y: value.base + value.height * 0.47, z: value.z,
         width: value.width, height: value.height, depth: value.depth, yaw: value.yaw ?? 0, color: value.color });
     }

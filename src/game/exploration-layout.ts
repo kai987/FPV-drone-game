@@ -5,7 +5,7 @@ export { MOUNTAIN_PEAKS, MOUNTAIN_RIDGES } from './alpine-massifs.ts';
 
 export type ExplorationMapId = 'desert' | 'downtown' | 'mountains';
 export interface TerrainPeak { readonly x: number; readonly z: number; readonly height: number; readonly radiusX: number; readonly radiusZ: number; }
-export interface ExplorationSolid extends UrbanBox { readonly color: string; readonly variant: number; }
+export interface ExplorationSolid extends UrbanBox { readonly color: string; readonly variant: number; readonly mesa?: boolean; }
 export interface BuildingRoofDetails {
   readonly cap: UrbanBox;
   readonly hvac: UrbanBox;
@@ -191,6 +191,25 @@ function naturalLayout(id: 'desert' | 'mountains'): ExplorationLayout {
       height: (id === 'desert' ? 8 : 4) + index % 9 * (id === 'desert' ? 2.6 : 1.1),
       color: id === 'desert' ? ['#b67646', '#cb925a', '#a9663e'][index % 3] : ['#6c7275', '#858582', '#9a9890'][index % 3],
       variant: index % 5 });
+  }
+  // Sandstone outcrops flank the route. Their footprints are shared by the
+  // 3D scene, the minimap and the native world just like the smaller rocks.
+  if (id === 'desert') {
+    const outcrops = [
+      [-144, -240, 87, 92, 87], [-112, -174, 34, 46, 51], [-347, -142, 71, 65, 56],
+      [171, -177, 59, 64, 65], [209, -218, 40, 46, 74], [133, -189, 22, 32, 42],
+      [470, -452, 118, 130, 110], [392, -506, 45, 53, 61], [-262, -481, 108, 96, 108],
+      [-187, -468, 39, 43, 77], [57, -851, 139, 125, 111], [-25, -882, 34, 56, 72],
+      [-550, -1090, 121, 81, 96], [626, -1070, 81, 112, 132], [273, -1450, 224, 146, 146],
+      [-160, 299, 78, 88, 70], [-219, 338, 37, 35, 52], [460, 416, 120, 92, 95],
+    ];
+    for (const [index, [x, z, width, depth, height]] of outcrops.entries()) {
+      let base = explorationGroundHeight(id, x, z);
+      for (const side of [-.5, .5]) for (const end of [-.5, .5]) {
+        base = Math.min(base, explorationGroundHeight(id, x + side * width, z + end * depth));
+      }
+      rocks.push({ x, z, width, depth, height, base: base - 3, variant: index % 3, mesa: true, color: '#b56137' });
+    }
   }
   // Natural rocks use conservative cuboid contacts for the faceted visual
   // silhouettes. Their corners and flat support are deliberately approximate;

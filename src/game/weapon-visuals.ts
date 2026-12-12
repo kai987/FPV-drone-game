@@ -94,6 +94,19 @@ export function createWeaponVisuals(runtime?: RustRuntime, world?: WorldKernel, 
   const flagMaterials: THREE.MeshStandardMaterial[] = [];
   const targetHeights = targets.map(target => sampleGround(target.position.x, target.position.z));
   const hitStates = targets.map(() => false);
+  // Reuse a single batch for the arcade reward, including simultaneous clears.
+  const ribbonsPerPad = 28;
+  const awardTimes = targets.map(() => -Infinity);
+  const ribbons = new THREE.InstancedMesh(ownGeometry(new THREE.PlaneGeometry(1, 1)),
+    ownMaterial(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, toneMapped: false })),
+    targets.length * ribbonsPerPad);
+  ribbons.name = 'Practice confetti';
+  ribbons.frustumCulled = false;
+  ribbons.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const palette = ['#e2ff62', '#fffbd2', '#5fe8d0', '#ffbd45'];
+  for (let i = 0; i < ribbons.count; i++) ribbons.setColorAt(i, color.set(palette[i % palette.length]));
+  ribbons.count = 0;
+  group.add(ribbons);
   const radiusScales = [1, 0.76, 0.48, 0.2];
 
   targets.forEach((target, index) => {
@@ -417,6 +430,7 @@ export function createWeaponVisuals(runtime?: RustRuntime, world?: WorldKernel, 
     update(state: WeaponState, time: number, previousState: WeaponState = state, alpha = 1) {
       if (disposed) return;
       const delta = THREE.MathUtils.clamp(time - previousTime, 0, 0.06); previousTime = time;
+      ribbons.count = 0;
       const hitIds = new Set(state.hitTargetIds);
       targets.forEach((target, index) => {
         const hit = hitIds.has(target.id);
@@ -424,6 +438,7 @@ export function createWeaponVisuals(runtime?: RustRuntime, world?: WorldKernel, 
         const y = targetHeights[index];
         if (hit !== hitStates[index]) {
           hitStates[index] = hit;
+          awardTimes[index] = hit ? time : -Infinity;
           padLayers.forEach((layer, layerIndex) => {
             color.copy(hit ? (layerIndex % 2 === 0 ? dark : lime) : (layerIndex % 2 === 0 ? orange : cream));
             layer.setColorAt(index, color); if (layer.instanceColor) layer.instanceColor.needsUpdate = true;
@@ -435,11 +450,24 @@ export function createWeaponVisuals(runtime?: RustRuntime, world?: WorldKernel, 
           transform.scale.set(hit ? target.radius * 0.45 : 0, 1, hit ? target.radius * 0.45 : 0);
           transform.updateMatrix(); checks.setMatrixAt(index, transform.matrix); checks.instanceMatrix.needsUpdate = true;
         }
+        const age = (time - awardTimes[index]) / 1.45;
+        if (age >= 0 && age < 1) {
+          for (let i = 0; i < ribbonsPerPad; i++) {
+            const a = i * 2.4 + age;
+            const r = target.radius * (.7 + age * (1 + (i % 5) * .21));
+            transform.position.set(x + Math.cos(a) * r, y + .6 + 4 * age * (1 - age) * (4 + i % 7), z + Math.sin(a) * r);
+            transform.rotation.set(a * 4, i + age * 8, age * 7);
+            transform.scale.set(.34 * (1 - age), .94 * (1 - age), 1);
+            transform.updateMatrix();
+            ribbons.setMatrixAt(ribbons.count++, transform.matrix);
+          }
+        }
         transform.position.set(x, y + 0.186, z); transform.rotation.set(0, 0, 0);
         const pulse = hit ? target.radius * (1.015 + Math.sin(time * 2.4 + index) * 0.004) : 0;
         transform.scale.set(pulse, 1, pulse); transform.updateMatrix(); rims.setMatrixAt(index, transform.matrix);
       });
       rims.instanceMatrix.needsUpdate = true;
+      if (ribbons.count) ribbons.instanceMatrix.needsUpdate = true;
 
       const activeBombs = state.bombs.slice(-MAX_ACTIVE_BOMBS);
       previousBombs.clear();

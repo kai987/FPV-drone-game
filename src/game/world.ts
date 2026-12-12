@@ -4,6 +4,8 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CHECKPOINTS } from './courses.ts';
 import { DEFAULT_MAP_ID, getMapSpec } from './map-catalog.ts';
 import type { MapId } from './map-catalog.ts';
+import { createMapLife } from './map-life.ts';
+import type { Vec3 } from './flight.ts';
 import { createUrbanWorld } from './urban-world.ts';
 import { createExplorationWorld } from './exploration-world.ts';
 import { isExplorationMap } from './exploration-layout.ts';
@@ -71,6 +73,29 @@ export interface PanoramaOptions {
 }
 
 export function createWorld(runtime: RustRuntime, kernel: WorldKernel, panoramaOptions: PanoramaOptions = {}, mapId: MapId = DEFAULT_MAP_ID) {
+  const world = buildWorld(runtime, kernel, panoramaOptions, mapId);
+  const quality = panoramaOptions.quality;
+  const life = createMapLife(mapId, quality?.targetFps === 30 || quality?.preset === 'low');
+  world.scene.add(life.group);
+  world.obstacles.push(...life.poles);
+  return {
+    ...world,
+    setNight(enabled: boolean) {
+      world.setNight(enabled);
+      life.setNight(enabled);
+    },
+    update(time: number, checkpoint: number, focus: Vec3, camera: Vec3, wind: Vec3) {
+      world.update(time, checkpoint, focus, camera);
+      life.update(time, camera, wind);
+    },
+    dispose() {
+      life.dispose();
+      world.dispose();
+    },
+  };
+}
+
+function buildWorld(runtime: RustRuntime, kernel: WorldKernel, panoramaOptions: PanoramaOptions, mapId: MapId) {
   if (isExplorationMap(mapId)) return createExplorationWorld(runtime, kernel, getMapSpec(mapId), panoramaOptions);
   if (mapId !== 'valley') return { ...createUrbanWorld(runtime, kernel, getMapSpec(mapId), panoramaOptions), ready: Promise.resolve() };
   const groundHeight = (x: number, z: number) => kernel.groundHeight(x, z);

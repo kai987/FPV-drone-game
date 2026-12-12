@@ -66,6 +66,14 @@ export class FlightAudio {
     tone.connect(gain); gain.connect(this.master);
     this.track(tone, [tone, gain]); tone.start(now); tone.stop(now + duration + 0.015);
   }
+  reward(chain: number, complete: boolean) {
+    const note = [523, 659, 784, 988, 1047][Math.min(4, chain - 1)];
+    this.tone(note, note, 0.25, 0.075);
+    if (complete) {
+      this.tone(note * 1.25, note * 1.25, 0.4, 0.05);
+      this.tone(note * 1.5, note * 1.5, 0.6, 0.04);
+    }
+  }
   checkpoint() { this.tone(680, 1100, 0.25, 0.08); }
   drop() { this.tone(520, 170, 0.2, 0.055); }
   /** A short synthesized arcade pop, bounded like the other transient voices. */

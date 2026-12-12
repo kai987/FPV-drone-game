@@ -221,6 +221,49 @@ test('malformed or unavailable preference storage never prevents map preparation
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
+test('practice awards one pad once, pauses the score and clears it on restart', async ({ page, context }, info) => {
+  const touch = info.project.name === 'chromium-touch';
+  await context.addInitScript(({ key, touch }) => {
+    localStorage.setItem(key, JSON.stringify({
+      version: 1, mode: 'free', droneId: touch ? 'guardian' : 'freestyle',
+      cameraMode: 'bomb', windSettings: { strength: 'calm', direction: 0 },
+    }));
+  }, { key: preferenceKey, touch });
+  await page.goto('/'); await ready(page);
+  await page.locator('.launch-button').click();
+  const panel = page.getByTestId('practice-panel');
+  if (touch) {
+    const cdp = await context.newCDPSession(page);
+    const button = (await panel.locator('button').boundingBox())!;
+    try {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{
+        x: button.x + button.width / 2, y: button.y + button.height / 2, id: 1,
+      }] });
+      await expect(panel).toHaveAttribute('data-score', '100', { timeout: 60_000 });
+    } finally {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await cdp.detach();
+    }
+    // Changing HUD siblings must never leave duplicate flight controls behind.
+    await expect(page.locator('.touch-gesture-controls')).toHaveCount(1);
+    await expect(page.locator('.touch-aim-controls')).toHaveCount(1);
+    const chain = (await page.getByTestId('practice-chain').boundingBox())!;
+    const hint = (await page.locator('.touch-gesture-hint').boundingBox())!;
+    expect(chain.y + chain.height).toBeLessThanOrEqual(hint.y);
+  } else {
+    await page.keyboard.press('b');
+    await expect(panel).toHaveAttribute('data-score', '100', { timeout: 60_000 });
+  }
+  await expect(panel).toHaveAttribute('data-hits', '1');
+  await expect(page.getByTestId('practice-chain')).toContainText('×1');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.practice-summary')).toContainText('100');
+  await expect(page.locator('.touch-gesture-controls')).toHaveCount(0);
+  await page.keyboard.press('r');
+  await expect(panel).toHaveAttribute('data-score', '0');
+  await expect(page.getByTestId('practice-chain')).toHaveCount(0);
+});
+
 test('preferences survive a reload, quality really applies, build identity agrees, and reset retains personal records', async ({ page, context, request }, info) => {
   await context.addInitScript(() => {
     const Original = window.AudioContext;

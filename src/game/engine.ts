@@ -10,6 +10,8 @@ import { createDrone } from './drone';
 import { DEFAULT_DRONE_ID, DRONES, getDroneSpec } from './drone-catalog';
 import type { DroneId } from './drone-catalog';
 import type { WeaponState } from './weapons';
+import { BOMB_CAPACITY } from './weapons';
+import { PracticeRound, SWEEP_BONUS } from './practice';
 import { createWeaponSimulation } from './weapon-simulation';
 import type { WeaponSimulation } from './weapon-simulation';
 import { createRustRuntime } from './rust-runtime';
@@ -123,6 +125,7 @@ export class FlightEngine {
   private lastEmit = 0;
   private lastPerformanceMetrics: unknown;
   private elapsed = 0;
+  private practice = new PracticeRound();
   private windClock = 0;
   private wind: Telemetry['wind'] = EMPTY_TELEMETRY.wind;
   private currentWind: WindSettings = { ...DEFAULT_WIND_SETTINGS };
@@ -301,7 +304,7 @@ export class FlightEngine {
     this.drone.model.position.set(spawn.x, spawn.y, spawn.z);
     this.camera.position.set(spawn.x + Math.sin(spawnYaw) * 8, spawn.y + 3.3, spawn.z + Math.cos(spawnYaw) * 8);
     this.camera.lookAt(spawn.x - Math.sin(spawnYaw) * 5, spawn.y + 0.8, spawn.z - Math.cos(spawnYaw) * 5);
-    map.world.update(0, 0, spawn, this.camera.position);
+    map.world.update(0, 0, spawn, this.camera.position, this.wind.vector);
     map.visuals.update(map.weapons.state, 0);
     // Both lighting states are warmed, including their initially hidden sky/effects materials.
     for (const night of [false, true]) {
@@ -548,6 +551,7 @@ export class FlightEngine {
     if (!this.canFly || this.status !== 'flying' || this.hasGun) return;
     if (this.weaponSimulation.drop(this.state.position, this.state.velocity)) {
       this.weapons = this.weaponSimulation.state;
+      this.practice.spend(1);
       this.audio.drop(); this.emit();
       if (this.weapons.ammo === 0) this.events.notice('弹药已投完 · 3 秒后自动补充');
     }
@@ -569,6 +573,7 @@ export class FlightEngine {
     this.state = this.initialState(); this.elapsed = 0; this.checkpoint = 0; this.keys.clear();
     this.windClock = 0; this.unchangedWind = true;
     this.refreshWind();
+    this.practice = new PracticeRound();
     this.weapons = this.weaponSimulation.reset(); this.previousWeapons = this.weapons;
     this.gun.reset(); this.firingSources.clear(); this.gunAimReady = false;
     this.snapCamera = true;
@@ -588,6 +593,7 @@ export class FlightEngine {
     this.setStatus('ready'); this.state = this.initialState(); this.elapsed = 0; this.checkpoint = 0; this.keys.clear();
     this.windClock = 0; this.unchangedWind = true; this.collisionCooldown = 0;
     this.refreshWind();
+    this.practice = new PracticeRound();
     this.weapons = this.weaponSimulation.reset(); this.previousWeapons = this.weapons;
     this.gun.reset(); this.gunVisuals.update(this.gun.state); this.firingSources.clear(); this.gunAimReady = false;
     this.copyPreviousPose(); this.simulationClock.reset(performance.now()); this.renderPerformance.reset();
@@ -628,6 +634,7 @@ export class FlightEngine {
     }, dt, this.flightMode, getDroneSpec(this.selectedDroneId).flight, this.currentWind, this.windClock, this.mapSpec.bounds);
     this.windClock = result.windClock; this.wind = result.wind;
     this.elapsed += dt; this.collisionCooldown -= dt;
+    this.practice.tick(dt);
     if (result.boundaryContact) {
       if (this.collisionCooldown <= 0) { this.events.notice('已到达飞行场边界 · 转向继续探索'); this.collisionCooldown = 1.5; }
     }
@@ -649,11 +656,7 @@ export class FlightEngine {
       const impact = this.weapons.explosions.at(-1);
       this.audio.explosion(Boolean(impact && impact.position.y < WATER_LEVEL + 0.3 && this.worldKernel.isWater(impact.position.x, impact.position.z)));
     }
-    if (weaponEvents.hits > 0) {
-      this.events.notice(this.weapons.hitTargetIds.length === this.mapSpec.targets.length
-        ? { key: '全部靶标命中 · 总得分 {score} · R 重新挑战', params: { score: this.weapons.score } }
-        : { key: '命中靶标 +{points} · {hits} / {total}', params: { points: weaponEvents.hits * 100, hits: this.weapons.hitTargetIds.length, total: this.mapSpec.targets.length } });
-    }
+    if (weaponEvents.hits > 0) this.rewardPractice();
     if (this.hasGun) {
       const { position, yaw, pitch, roll, velocity } = this.state;
       const forward = -Math.sin(yaw) * velocity.x - Math.cos(yaw) * velocity.z;
@@ -664,14 +667,12 @@ export class FlightEngine {
       // Shots use the last visible reticle. A camera cut must be presented before
       // firing, so a held trigger cannot shoot along the previous camera mode.
       const gunEvents = this.gun.step(dt, this.firing && this.gunAimReady, this.gunOrigin, this.gunDirection, this.camera.position);
-      if (gunEvents.shots > 0) this.audio.fire();
-      if (ammoBefore > 0 && gunEvents.state.ammo === 0) this.events.notice('机枪装填中 · 保持按压可继续射击');
-      if (gunEvents.hits > 0) {
-        const { score, hitTargetIds } = gunEvents.state;
-        this.events.notice(hitTargetIds.length === this.mapSpec.targets.length
-          ? { key: '全部靶标命中 · 总得分 {score} · R 重新挑战', params: { score } }
-          : { key: '命中靶标 +{points} · {hits} / {total}', params: { points: gunEvents.hits * 100, hits: hitTargetIds.length, total: this.mapSpec.targets.length } });
+      if (gunEvents.shots > 0) {
+        this.practice.spend(gunEvents.shots);
+        this.audio.fire();
       }
+      if (ammoBefore > 0 && gunEvents.state.ammo === 0) this.events.notice('机枪装填中 · 保持按压可继续射击');
+      if (gunEvents.hits > 0) this.rewardPractice();
     }
     if (this.mode === 'race' && this.checkpoint < this.mapSpec.checkpoints.length && crossesCheckpoint(previous, this.state.position, this.mapSpec.checkpoints[this.checkpoint])) {
       this.checkpoint++; this.audio.checkpoint();
@@ -752,7 +753,7 @@ export class FlightEngine {
     }
     this.snapCamera = false;
     if (this.hasGun) this.updateGunMount();
-    this.world.update(this.sceneTime, this.mode === 'race' ? this.checkpoint : -1, position, this.camera.position);
+    this.world.update(this.sceneTime, this.mode === 'race' ? this.checkpoint : -1, position, this.camera.position, this.wind.vector);
     this.weaponVisuals.update(this.hasGun ? { ...this.weapons, hitTargetIds: this.gun.state.hitTargetIds } : this.weapons,
       this.windClock, this.previousWeapons, this.status === 'flying' ? alpha : 1);
     this.gunVisuals.update(this.gun.state, this.hasGun ? this.gunOrigin : undefined);
@@ -792,9 +793,26 @@ export class FlightEngine {
       this.flightMode, getDroneSpec(this.selectedDroneId).flight, this.currentWind, this.windClock);
     this.wind = result.wind;
   }
+  private rewardPractice() {
+    const { hitTargetIds, score } = this.hasGun ? this.gun.state : this.weapons;
+    const total = this.mapSpec.targets.length;
+    const points = this.practice.award(hitTargetIds, total, this.hasGun ? GUN_CAPACITY : BOMB_CAPACITY);
+    if (!points) return;
+    const stats = this.practice.snapshot();
+    const complete = hitTargetIds.length === total;
+    this.audio.reward(stats.chain, complete);
+    if (stats.sweep) {
+      this.events.notice({ key: '一轮全中 +{bonus} · 总得分 {score}', params: { bonus: SWEEP_BONUS, score: score + stats.bonus } });
+    } else if (complete) {
+      this.events.notice({ key: '全部靶标命中 · 总得分 {score} · R 重新挑战', params: { score: score + stats.bonus } });
+    } else {
+      this.events.notice({ key: '命中靶标 +{points} · {hits} / {total}', params: { points, hits: hitTargetIds.length, total } });
+    }
+  }
   private emit() {
     const wind = this.wind.vector;
     const weapon = this.hasGun ? this.gun.state : this.weapons;
+    const practice = this.practice.snapshot();
     this.events.telemetry({
       speed: Math.hypot(this.state.velocity.x, this.state.velocity.y, this.state.velocity.z) * 3.6,
       altitude: this.state.position.y, elapsed: this.elapsed, checkpoint: this.checkpoint,
@@ -802,9 +820,11 @@ export class FlightEngine {
       wind: this.wind,
       airSpeed: Math.hypot(this.state.velocity.x - wind.x, this.state.velocity.y - wind.y, this.state.velocity.z - wind.z) * 3.6,
       recordEligible: this.unchangedWind,
-      weapons: { kind: this.hasGun ? 'machine-gun' : 'bomb', capacity: this.hasGun ? GUN_CAPACITY : 6,
+      practice,
+      weapons: { kind: this.hasGun ? 'machine-gun' : 'bomb', capacity: this.hasGun ? GUN_CAPACITY : BOMB_CAPACITY,
+        cooldown: this.hasGun ? 0 : this.weapons.cooldown, inFlight: this.hasGun ? 0 : this.weapons.bombs.length,
         firing: this.firing, ammo: weapon.ammo, reloadRemaining: weapon.reloadRemaining,
-        score: weapon.score, hitTargetIds: [...weapon.hitTargetIds] },
+        score: weapon.score + practice.bonus, hitTargetIds: [...weapon.hitTargetIds] },
     });
   }
   dispose() {
